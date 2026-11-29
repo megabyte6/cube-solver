@@ -6,19 +6,19 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import sys
+
 
 camera_path = "/dev/video-imx219-cam0"
 subdev_path = "/dev/v4l-imx219-subdev0"
 
 WIDTH, HEIGHT = 1920, 1080
 RAW_FILE = "capture.raw"
+OUT_FILE = "test_capture.jpg"
 
-# The IMX219 stream is Bayer data. Select the conversion that matches the
-# sensor's pattern and tune these gains for the camera's lighting.
+# The IMX219 stream is Bayer data. This is the debayer preset the controller
+# passes in; it is also the default when capture_image() is called directly.
 BAYER_CONVERSION = cv2.COLOR_BayerBG2BGR
-BLUE_GAIN = 1.5
-GREEN_GAIN = 1.0
-RED_GAIN = 1.2
 
 
 def run_command(command: list[str]) -> None:
@@ -40,11 +40,8 @@ class Pi21camera:
     def __del__(self) -> None:
         return
 
-    # Returns a dictionary containing the BGR image bytes and metadata.
-    # Use np.frombuffer(frame["data"], dtype=np.uint8).reshape(
-    #     frame["height"], frame["width"], 3
-    # ) to turn the data into a NumPy image.
-    def capture_image(self) -> dict:
+    # Grabs one raw Bayer frame and returns the bytes as a NumPy array.
+    def capture_raw(self) -> np.ndarray:
         run_command([
             "v4l2-ctl",
             "-d",
@@ -65,22 +62,17 @@ class Pi21camera:
         raw = np.fromfile(self.raw_file, dtype=np.uint8)
         if raw.size != WIDTH * HEIGHT:
             raise RuntimeError(f"Unexpected raw frame size: {raw.size}")
+        return raw
 
-        bayer = raw.reshape(HEIGHT, WIDTH)
-        bgr = cv2.cvtColor(bayer, BAYER_CONVERSION).astype(np.float32)
-
-        bgr[:, :, 0] *= BLUE_GAIN
-        bgr[:, :, 1] *= GREEN_GAIN
-        bgr[:, :, 2] *= RED_GAIN
-        bgr = np.clip(bgr, 0, 255).astype(np.uint8)
-
-        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-        hsv[:, :, 1] = np.clip(
-            hsv[:, :, 1].astype(np.float32) * 2,
-            0,
-            255,
-        ).astype(np.uint8)
-        bgr = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    # Returns a dictionary containing the debayered BGR image bytes and metadata.
+    # Only the debayer happens here -- gains/contrast belong to the controller
+    # presets. bayer_conversion selects the pattern (see BAYER_CONVERSION).
+    # Use np.frombuffer(frame["data"], dtype=np.uint8).reshape(
+    #     frame["height"], frame["width"], 3
+    # ) to turn the data into a NumPy image.
+    def capture_image(self, bayer_conversion: int = BAYER_CONVERSION) -> dict:
+        bayer = self.capture_raw().reshape(HEIGHT, WIDTH)
+        bgr = cv2.cvtColor(bayer, bayer_conversion)
 
         return {
             "data": bgr.tobytes(),
@@ -92,3 +84,18 @@ class Pi21camera:
 
 # Alternate spelling for callers that include the dot in the camera name.
 Pi2_1camera = Pi21camera
+
+
+# example usage
+if __name__ == "__main__":
+    frame = Pi21camera().capture_image()
+    image = np.frombuffer(frame["data"], dtype=np.uint8).reshape(
+        frame["height"], frame["width"], 3
+    )
+
+    if len(sys.argv) > 1 and sys.argv[1].endswith(".jpg"):
+        OUT_FILE = sys.argv[1]
+    
+    cv2.imwrite(OUT_FILE, image)
+    print(f"Saved {OUT_FILE}")
+    

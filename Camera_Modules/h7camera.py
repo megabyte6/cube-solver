@@ -1,9 +1,16 @@
 #HAL module for the openmv h7 camera
 
 from openmv import Camera
+from PIL import Image
+import numpy as np
 import time
+import sys
+from pathlib import Path
 
 camera_path = "/dev/ttyACM0"
+OUT_FILE = "h7_capture.jpg"
+CAPTURE_COUNT = 5
+OUTPUT_DIR = Path(__file__).resolve().parent.parent / "h7"
 
 internal_script = """
 import sensor
@@ -12,6 +19,9 @@ sensor.reset()
 sensor.set_pixformat(sensor.RGB565)
 sensor.set_framesize(sensor.QVGA)
 sensor.skip_frames(time=2000)
+sensor.set_auto_gain(False)
+sensor.set_auto_whitebal(False)
+sensor.set_auto_exposure(False)
 
 while True:
     sensor.snapshot()
@@ -63,3 +73,46 @@ class H7camera:
         self.camera.streaming(False)
         
         return image
+
+
+def frame_to_image(frame: dict) -> Image.Image:
+    width, height = frame["width"], frame["height"]
+    data = np.frombuffer(frame["data"], dtype=np.uint8)
+
+    if data.size == width * height * 3:
+        return Image.fromarray(data.reshape(height, width, 3), "RGB")
+    elif data.size == width * height * 2:
+        pixels = data.view("<u2").reshape(height, width)
+        r = (((pixels >> 11) & 0x1F) * 255 // 31).astype(np.uint8)
+        g = (((pixels >> 5) & 0x3F) * 255 // 63).astype(np.uint8)
+        b = ((pixels & 0x1F) * 255 // 31).astype(np.uint8)
+        return Image.fromarray(np.dstack((r, g, b)), "RGB")
+    else:
+        raise ValueError(
+            f"Unexpected frame size: {data.size} bytes for {width}x{height}"
+        )
+
+
+def capture_images(label: str) -> None:
+    if not label or Path(label).name != label or label in (".", ".."):
+        raise ValueError("The label must be a filename stem, such as 'blue'")
+
+    output_dir = OUTPUT_DIR
+    output_dir.mkdir(parents=True, exist_ok=True)
+    camera = H7camera()
+    for number in range(1, CAPTURE_COUNT + 1):
+        image = frame_to_image(camera.capture_image())
+        output_file = output_dir / f"{label}{number}.jpg"
+        image.save(output_file, format="JPEG")
+        print(f"Saved {output_file}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and not sys.argv[1].endswith(".jpg"):
+        capture_images(sys.argv[1])
+    else:
+        frame = H7camera().capture_image()
+        if len(sys.argv) > 1:
+            OUT_FILE = sys.argv[1]
+        frame_to_image(frame).save(OUT_FILE, format="JPEG")
+        print(f"Saved {OUT_FILE}")
