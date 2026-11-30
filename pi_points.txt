@@ -1,0 +1,9 @@
+# Face 2 right column, top to bottom
+(1150, 520)
+(1150, 700)
+(1150, 830)
+
+# Face 6 left column, top to bottom
+(1400, 520)
+(1400, 700)
+(1400, 830)

@@ -46,8 +46,8 @@ def _load(name: str, filename: str):
     return module
 
 
-# 'pi2.1camera.py' can't be imported by name because of the dot, so load by path.
-pi2_1 = _load("pi2_1camera", "pi2.1camera.py")
+# Load the Pi camera HAL by path from Camera_Modules.
+pi2_1 = _load("pi2_1camera", "pi2_1camera.py")
 
 try:
     h7 = _load("h7camera", "h7camera.py")
