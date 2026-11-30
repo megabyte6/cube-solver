@@ -56,6 +56,7 @@ dkms.conf
 
 # CMake build output
 build/
+build-*/
 cmake-build-*/
 CMakeUserPresets.json
 compile_commands.json
@@ -76,3 +77,10 @@ compile_commands.json
 
 # Zed: settings.json holds machine-specific clangd paths
 .zed/settings.json
+
+# Two-phase solver lookup tables (~70 MB, regenerated on first run)
+/twophase/
+
+# Python
+__pycache__/
+*.pyc
