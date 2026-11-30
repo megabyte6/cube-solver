@@ -45,7 +45,12 @@
                 vcpkg-tool
                 self.formatter.${system}
               ]
-              ++ lib.optionals (!stdenv.hostPlatform.isDarwin) [gdb];
+              ++ lib.optionals (!stdenv.hostPlatform.isDarwin) [gdb]
+              # pkg-config wrapper for the aarch64 target, so CMake finds target libraries.
+              ++ [pkgs.pkgsCross.aarch64-multiplatform.buildPackages.pkg-config];
+
+            # Target (aarch64) libraries. libgpiod drives the motors (hal/).
+            buildInputs = [pkgs.pkgsCross.aarch64-multiplatform.libgpiod];
 
             # Ensure the executable doesn't specify the linker from the Nix store
             LDFLAGS = "-Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1 -Wl,-rpath,''";
