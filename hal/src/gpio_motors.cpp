@@ -6,16 +6,20 @@
 
 #ifdef HAL_HAVE_GPIOD
 
+#include <dirent.h>
 #include <gpiod.h>
 #include <sched.h>
 #include <time.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace hal {
 
@@ -52,6 +56,25 @@ const MotorPins PINS[] = {
     {'R', "GPIO20", "GPIO21", "GPIO14"},
 };
 
+// Every /dev/gpiochipN, sorted by N.
+std::vector<std::string> gpio_chip_paths() {
+  std::vector<std::pair<int, std::string>> found;
+  if (DIR *d = opendir("/dev")) {
+    while (const dirent *e = readdir(d)) {
+      const char *n = e->d_name;
+      if (std::strncmp(n, "gpiochip", 8) != 0 || !std::isdigit(n[8]))
+        continue;
+      found.emplace_back(std::atoi(n + 8), std::string("/dev/") + n);
+    }
+    closedir(d);
+  }
+  std::sort(found.begin(), found.end());
+  std::vector<std::string> paths;
+  for (auto &f : found)
+    paths.push_back(std::move(f.second));
+  return paths;
+}
+
 class Pin {
 public:
   Pin() = default;
@@ -72,26 +95,40 @@ public:
           "/dev/gpiochip" + std::string(spec, colon - spec);
       chip = gpiod_chip_open(path.c_str());
       off = std::atoi(colon + 1);
+      if (!chip)
+        throw std::runtime_error("cannot open " + path + ": " +
+                                 std::strerror(errno));
     } else {
-      for (int i = 0; i < 16 && !chip; i++) {
-        const std::string path = "/dev/gpiochip" + std::to_string(i);
+      // Line names are spread across several chips (on the BeagleY-AI the
+      // header pins live on gpiochip1, 2 and 3), so search all of them.
+      std::string scanned, unopened;
+      for (const std::string &path : gpio_chip_paths()) {
         gpiod_chip *c = gpiod_chip_open(path.c_str());
-        if (!c)
+        if (!c) {
+          unopened += " " + path + " (" + std::strerror(errno) + ")";
           continue;
+        }
+        scanned += " " + path;
         const int o = gpiod_chip_get_line_offset_from_name(c, spec);
         if (o >= 0) {
           chip = c;
           off = o;
-        } else {
-          gpiod_chip_close(c);
+          break;
         }
+        gpiod_chip_close(c);
+      }
+      if (!chip) {
+        std::string msg = std::string("cannot find GPIO '") + spec + "'";
+        msg += scanned.empty() ? "; no chips scanned" : "; scanned:" + scanned;
+        if (!unopened.empty())
+          msg += "; could not open:" + unopened + " (run with sudo?)";
+        throw std::runtime_error(msg +
+                                 " (check names with: gpioinfo | grep -i gpio)");
       }
     }
-    if (!chip || off < 0) {
-      if (chip)
-        gpiod_chip_close(chip);
-      throw std::runtime_error(std::string("cannot find GPIO '") + spec +
-                               "' (check names with: gpioinfo | grep -i gpio)");
+    if (off < 0) {
+      gpiod_chip_close(chip);
+      throw std::runtime_error(std::string("bad GPIO offset in '") + spec + "'");
     }
 
     gpiod_line_settings *s = gpiod_line_settings_new();
@@ -109,11 +146,13 @@ public:
     p.offset_ = static_cast<unsigned int>(off);
     gpiod_request_config_free(rc);
     gpiod_line_config_free(lc);
+    const int req_errno = errno;
     gpiod_line_settings_free(s);
     gpiod_chip_close(chip);
     if (!p.req_)
       throw std::runtime_error(std::string("failed to request GPIO '") + spec +
-                               "' (run with sudo? pin in use?)");
+                               "': " + std::strerror(req_errno) +
+                               " (run with sudo? pin in use?)");
     return p;
   }
 
