@@ -35,6 +35,14 @@ constexpr int ACCEL_STEPS = 100;
 
 constexpr long STEPS_PER_QUARTER =
     static_cast<long>(FULL_STEPS_PER_REV * MICROSTEPS * GEAR_RATIO / 4.0 + 0.5);
+
+// Slop in the motor-to-face coupling stops the face short of a full 90deg.
+// Each turn goes OVERSHOOT_DEG past the target and then backs off by the same
+// amount, so the net motor movement is still an exact multiple of 90deg (no
+// drift) but the extra push seats the face on its detent. 0 disables it.
+constexpr double OVERSHOOT_DEG = 5.0;
+constexpr long OVERSHOOT_STEPS = static_cast<long>(
+    FULL_STEPS_PER_REV * MICROSTEPS * GEAR_RATIO * OVERSHOOT_DEG / 360.0 + 0.5);
 constexpr auto SETTLE_TIME =
     std::chrono::milliseconds(150); // pause after each turn
 
@@ -270,11 +278,13 @@ public:
         const bool cw = q > 0;
         std::cerr << "motor " << turns[i].face << ": " << n << " x 90deg "
                   << (cw ? "CW" : "CCW") << " (" << STEPS_PER_QUARTER * n
-                  << " steps)" << std::endl;
+                  << " steps, +" << OVERSHOOT_STEPS << " overshoot)"
+                  << std::endl;
         // Only the moving motor is powered; it stays enabled through the settle
         // time so it holds position while the face comes to rest.
         targets[i]->enable();
-        targets[i]->move(STEPS_PER_QUARTER * n, cw, abort_);
+        targets[i]->move(STEPS_PER_QUARTER * n + OVERSHOOT_STEPS, cw, abort_);
+        targets[i]->move(OVERSHOOT_STEPS, !cw, abort_);
         std::this_thread::sleep_for(SETTLE_TIME);
         targets[i]->disable();
       }
