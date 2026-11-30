@@ -153,8 +153,7 @@ motors and exits with status 1. `SIGINT`, `SIGTERM` and `SIGHUP` do the same. EO
 while idle parks the motors and exits with status 0, like `QUIT`.
 
 `--dry-run` replaces the motors with log lines. Use `--move-delay MS` to simulate motion time
-and `--fault-after N` to trigger `MOTOR_FAULT` on the N-th turn. If a motor turns the wrong way
-on the real robot, set `invert` for it in the `PINS` table in `hal/src/gpio_motors.cpp`.
+and `--fault-after N` to trigger `MOTOR_FAULT` on the N-th turn.
 
 ### Trying it
 

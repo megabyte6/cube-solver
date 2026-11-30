@@ -1,5 +1,6 @@
-// Stepper motor backend using libgpiod v2. Originally the standalone cube_motor.cpp, which is now
-// a bench-test CLI on top of this backend (hal/tools/cube_motor.cpp).
+// Stepper motor backend using libgpiod v2. Originally the standalone
+// cube_motor.cpp, which is now a bench-test CLI on top of this backend
+// (hal/tools/cube_motor.cpp).
 
 #include "hal/motors.hpp"
 
@@ -28,214 +29,261 @@ constexpr int START_SPS = 400;
 constexpr int MAX_SPS = 1500;
 constexpr int ACCEL_STEPS = 100;
 
-constexpr long STEPS_PER_QUARTER = static_cast<long>(FULL_STEPS_PER_REV * MICROSTEPS * GEAR_RATIO / 4.0 + 0.5);
-constexpr auto SETTLE_TIME = std::chrono::milliseconds(150);  // pause after each turn
+constexpr long STEPS_PER_QUARTER =
+    static_cast<long>(FULL_STEPS_PER_REV * MICROSTEPS * GEAR_RATIO / 4.0 + 0.5);
+constexpr auto SETTLE_TIME =
+    std::chrono::milliseconds(150); // pause after each turn
 
-const char* const EN_PIN = "GPIO22";  // driver enable, active low
+constexpr auto ENABLE_DELAY =
+    std::chrono::milliseconds(2); // driver wake-up after EN goes low
 
 struct MotorPins {
-    char face;
-    const char* step;
-    const char* dir;
-    bool invert;  // set if this motor's DIR=1 turns its face counterclockwise
+  char face;
+  const char *step;
+  const char *dir;
+  const char *en; // this motor's driver enable, active low
 };
 const MotorPins PINS[] = {
-    {'U', "GPIO17", "GPIO27", false}, {'D', "GPIO23", "GPIO24", false}, {'F', "GPIO5", "GPIO6", false},
-    {'B', "GPIO13", "GPIO19", false}, {'L', "GPIO26", "GPIO16", false}, {'R', "GPIO20", "GPIO21", false},
+    {'U', "GPIO17", "GPIO27", "GPIO22"},
+    {'D', "GPIO23", "GPIO24", "GPIO4"},
+    {'F', "GPIO5", "GPIO6", "GPIO18"},
+    {'B', "GPIO13", "GPIO19", "GPIO25"},
+    {'L', "GPIO26", "GPIO16", "GPIO12"},
+    {'R', "GPIO20", "GPIO21", "GPIO14"},
 };
 
 class Pin {
-   public:
-    Pin() = default;
-    Pin(const Pin&) = delete;
-    Pin& operator=(const Pin&) = delete;
-    Pin(Pin&& o) noexcept : req_(o.req_), offset_(o.offset_) { o.req_ = nullptr; }
-    ~Pin() {
-        if (req_) gpiod_line_request_release(req_);
-    }
+public:
+  Pin() = default;
+  Pin(const Pin &) = delete;
+  Pin &operator=(const Pin &) = delete;
+  Pin(Pin &&o) noexcept : req_(o.req_), offset_(o.offset_) { o.req_ = nullptr; }
+  ~Pin() {
+    if (req_)
+      gpiod_line_request_release(req_);
+  }
 
-    // `spec` is a line name ("GPIO17") or "<chip>:<offset>".
-    static Pin open(const char* spec, int initial) {
-        gpiod_chip* chip = nullptr;
-        int off = -1;
-        if (const char* colon = std::strchr(spec, ':')) {
-            const std::string path = "/dev/gpiochip" + std::string(spec, colon - spec);
-            chip = gpiod_chip_open(path.c_str());
-            off = std::atoi(colon + 1);
+  // `spec` is a line name ("GPIO17") or "<chip>:<offset>".
+  static Pin open(const char *spec, int initial) {
+    gpiod_chip *chip = nullptr;
+    int off = -1;
+    if (const char *colon = std::strchr(spec, ':')) {
+      const std::string path =
+          "/dev/gpiochip" + std::string(spec, colon - spec);
+      chip = gpiod_chip_open(path.c_str());
+      off = std::atoi(colon + 1);
+    } else {
+      for (int i = 0; i < 16 && !chip; i++) {
+        const std::string path = "/dev/gpiochip" + std::to_string(i);
+        gpiod_chip *c = gpiod_chip_open(path.c_str());
+        if (!c)
+          continue;
+        const int o = gpiod_chip_get_line_offset_from_name(c, spec);
+        if (o >= 0) {
+          chip = c;
+          off = o;
         } else {
-            for (int i = 0; i < 16 && !chip; i++) {
-                const std::string path = "/dev/gpiochip" + std::to_string(i);
-                gpiod_chip* c = gpiod_chip_open(path.c_str());
-                if (!c) continue;
-                const int o = gpiod_chip_get_line_offset_from_name(c, spec);
-                if (o >= 0) {
-                    chip = c;
-                    off = o;
-                } else {
-                    gpiod_chip_close(c);
-                }
-            }
+          gpiod_chip_close(c);
         }
-        if (!chip || off < 0) {
-            if (chip) gpiod_chip_close(chip);
-            throw std::runtime_error(std::string("cannot find GPIO '") + spec +
-                                     "' (check names with: gpioinfo | grep -i gpio)");
-        }
-
-        gpiod_line_settings* s = gpiod_line_settings_new();
-        gpiod_line_settings_set_direction(s, GPIOD_LINE_DIRECTION_OUTPUT);
-        gpiod_line_settings_set_output_value(s, initial ? GPIOD_LINE_VALUE_ACTIVE : GPIOD_LINE_VALUE_INACTIVE);
-        gpiod_line_config* lc = gpiod_line_config_new();
-        const unsigned int offs[1] = {static_cast<unsigned int>(off)};
-        gpiod_line_config_add_line_settings(lc, offs, 1, s);
-        gpiod_request_config* rc = gpiod_request_config_new();
-        gpiod_request_config_set_consumer(rc, "cube");
-
-        Pin p;
-        p.req_ = gpiod_chip_request_lines(chip, rc, lc);
-        p.offset_ = static_cast<unsigned int>(off);
-        gpiod_request_config_free(rc);
-        gpiod_line_config_free(lc);
-        gpiod_line_settings_free(s);
+      }
+    }
+    if (!chip || off < 0) {
+      if (chip)
         gpiod_chip_close(chip);
-        if (!p.req_)
-            throw std::runtime_error(std::string("failed to request GPIO '") + spec + "' (run with sudo? pin in use?)");
-        return p;
+      throw std::runtime_error(std::string("cannot find GPIO '") + spec +
+                               "' (check names with: gpioinfo | grep -i gpio)");
     }
 
-    void set(int v) {
-        if (gpiod_line_request_set_value(req_, offset_, v ? GPIOD_LINE_VALUE_ACTIVE : GPIOD_LINE_VALUE_INACTIVE) < 0)
-            throw MotorFault("GPIO write failed: " + std::string(std::strerror(errno)));
-    }
-    // For error paths: never throws.
-    void try_set(int v) noexcept {
-        if (req_)
-            gpiod_line_request_set_value(req_, offset_, v ? GPIOD_LINE_VALUE_ACTIVE : GPIOD_LINE_VALUE_INACTIVE);
-    }
+    gpiod_line_settings *s = gpiod_line_settings_new();
+    gpiod_line_settings_set_direction(s, GPIOD_LINE_DIRECTION_OUTPUT);
+    gpiod_line_settings_set_output_value(
+        s, initial ? GPIOD_LINE_VALUE_ACTIVE : GPIOD_LINE_VALUE_INACTIVE);
+    gpiod_line_config *lc = gpiod_line_config_new();
+    const unsigned int offs[1] = {static_cast<unsigned int>(off)};
+    gpiod_line_config_add_line_settings(lc, offs, 1, s);
+    gpiod_request_config *rc = gpiod_request_config_new();
+    gpiod_request_config_set_consumer(rc, "cube");
 
-   private:
-    gpiod_line_request* req_ = nullptr;
-    unsigned int offset_ = 0;
+    Pin p;
+    p.req_ = gpiod_chip_request_lines(chip, rc, lc);
+    p.offset_ = static_cast<unsigned int>(off);
+    gpiod_request_config_free(rc);
+    gpiod_line_config_free(lc);
+    gpiod_line_settings_free(s);
+    gpiod_chip_close(chip);
+    if (!p.req_)
+      throw std::runtime_error(std::string("failed to request GPIO '") + spec +
+                               "' (run with sudo? pin in use?)");
+    return p;
+  }
+
+  void set(int v) {
+    if (gpiod_line_request_set_value(req_, offset_,
+                                     v ? GPIOD_LINE_VALUE_ACTIVE
+                                       : GPIOD_LINE_VALUE_INACTIVE) < 0)
+      throw MotorFault("GPIO write failed: " +
+                       std::string(std::strerror(errno)));
+  }
+  // For error paths: never throws.
+  void try_set(int v) noexcept {
+    if (req_)
+      gpiod_line_request_set_value(req_, offset_,
+                                   v ? GPIOD_LINE_VALUE_ACTIVE
+                                     : GPIOD_LINE_VALUE_INACTIVE);
+  }
+
+private:
+  gpiod_line_request *req_ = nullptr;
+  unsigned int offset_ = 0;
 };
 
-void sleep_until(timespec& t, long ns) {
-    t.tv_nsec += ns;
-    while (t.tv_nsec >= 1000000000L) {
-        t.tv_nsec -= 1000000000L;
-        t.tv_sec++;
-    }
-    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr);
+void sleep_until(timespec &t, long ns) {
+  t.tv_nsec += ns;
+  while (t.tv_nsec >= 1000000000L) {
+    t.tv_nsec -= 1000000000L;
+    t.tv_sec++;
+  }
+  clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr);
 }
 
 class Motor {
-   public:
-    explicit Motor(const MotorPins& p)
-        : face(p.face), invert_(p.invert), step_(Pin::open(p.step, 0)), dir_(Pin::open(p.dir, 0)) {}
+public:
+  explicit Motor(const MotorPins &p)
+      : face(p.face), en_(open_enable(p)),
+        step_(Pin::open(p.step, 0)), dir_(Pin::open(p.dir, 0)) {}
 
-    void move(long steps, bool cw, const std::atomic<bool>* abort) {
-        dir_.set((cw != invert_) ? 1 : 0);
-        timespec ts{0, 5000};
-        nanosleep(&ts, nullptr);
+  void enable() {
+    en_.set(0);
+    std::this_thread::sleep_for(ENABLE_DELAY);
+  }
+  void disable() { en_.set(1); }
+  void try_disable() noexcept { en_.try_set(1); }
 
-        timespec t;
-        clock_gettime(CLOCK_MONOTONIC, &t);
-        for (long i = 0; i < steps; i++) {
-            if (abort && abort->load(std::memory_order_relaxed)) throw MotionAborted();
-            const long to_end = steps - i;
-            const long ramp = (i < to_end) ? i : to_end;
-            const double sps = (ramp < ACCEL_STEPS)
-                                   ? START_SPS + static_cast<double>(MAX_SPS - START_SPS) * ramp / ACCEL_STEPS
-                                   : MAX_SPS;
-            const long period_ns = static_cast<long>(1e9 / sps);
+  void move(long steps, bool cw, const std::atomic<bool> *abort) {
+    dir_.set(cw ? 1 : 0);
+    timespec ts{0, 5000};
+    nanosleep(&ts, nullptr);
 
-            step_.set(1);
-            sleep_until(t, period_ns / 2);
-            step_.set(0);
-            sleep_until(t, period_ns - period_ns / 2);
-        }
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    for (long i = 0; i < steps; i++) {
+      if (abort && abort->load(std::memory_order_relaxed))
+        throw MotionAborted();
+      const long to_end = steps - i;
+      const long ramp = (i < to_end) ? i : to_end;
+      const double sps =
+          (ramp < ACCEL_STEPS)
+              ? START_SPS + static_cast<double>(MAX_SPS - START_SPS) * ramp /
+                                ACCEL_STEPS
+              : MAX_SPS;
+      const long period_ns = static_cast<long>(1e9 / sps);
+
+      step_.set(1);
+      sleep_until(t, period_ns / 2);
+      step_.set(0);
+      sleep_until(t, period_ns - period_ns / 2);
     }
+  }
 
-    const char face;
+  const char face;
 
-   private:
-    const bool invert_;
-    Pin step_, dir_;
+private:
+  static Pin open_enable(const MotorPins &p) {
+    if (!p.en)
+      throw std::runtime_error(std::string("no enable pin set for motor ") +
+                               p.face);
+    return Pin::open(p.en, 1); // start disabled
+  }
+
+  Pin en_, step_, dir_;
 };
 
 class GpioMotors final : public MotorController {
-   public:
-    explicit GpioMotors(const std::atomic<bool>* abort) : abort_(abort), en_(Pin::open(EN_PIN, 1)) {
-        sched_param sp{};
-        sp.sched_priority = 80;
-        if (sched_setscheduler(0, SCHED_FIFO, &sp) < 0)
-            std::cerr << "warning: no realtime scheduling (run with sudo)" << std::endl;
-        motors_.reserve(std::size(PINS));
-        for (const auto& p : PINS) motors_.emplace_back(p);
+public:
+  explicit GpioMotors(const std::atomic<bool> *abort) : abort_(abort) {
+    sched_param sp{};
+    sp.sched_priority = 80;
+    if (sched_setscheduler(0, SCHED_FIFO, &sp) < 0)
+      std::cerr << "warning: no realtime scheduling (run with sudo)"
+                << std::endl;
+    motors_.reserve(std::size(PINS));
+    for (const auto &p : PINS)
+      motors_.emplace_back(p);
+  }
+
+  ~GpioMotors() override { park(); }
+
+  void run(const std::vector<FaceTurn> &turns) override {
+    // Resolve every motor first so nothing moves if a face is unknown.
+    std::vector<Motor *> targets;
+    for (const FaceTurn &t : turns) {
+      Motor *m = find(t.face);
+      if (!m)
+        throw MotorFault(std::string("no motor for face ") + t.face);
+      targets.push_back(m);
     }
-
-    ~GpioMotors() override { park(); }
-
-    void run(const std::vector<FaceTurn>& turns) override {
-        // Resolve every motor first so nothing moves if a face is unknown.
-        std::vector<Motor*> targets;
-        for (const FaceTurn& t : turns) {
-            Motor* m = find(t.face);
-            if (!m) throw MotorFault(std::string("no motor for face ") + t.face);
-            targets.push_back(m);
-        }
-        try {
-            en_.set(0);
-            for (size_t i = 0; i < turns.size(); ++i) {
-                // Counterclockwise turns reverse the motor (DIR pin) rather than turning 3x forward.
-                const int q = turns[i].quarters;
-                const int n = q < 0 ? -q : q;
-                const bool cw = q > 0;
-                std::cerr << "motor " << turns[i].face << ": " << n << " x 90deg " << (cw ? "CW" : "CCW") << " ("
-                          << STEPS_PER_QUARTER * n << " steps)" << std::endl;
-                targets[i]->move(STEPS_PER_QUARTER * n, cw, abort_);
-                std::this_thread::sleep_for(SETTLE_TIME);
-            }
-            en_.set(1);
-        } catch (...) {
-            park();
-            throw;
-        }
+    try {
+      for (size_t i = 0; i < turns.size(); ++i) {
+        // Counterclockwise turns reverse the motor (DIR pin) rather than
+        // turning 3x forward.
+        const int q = turns[i].quarters;
+        const int n = q < 0 ? -q : q;
+        const bool cw = q > 0;
+        std::cerr << "motor " << turns[i].face << ": " << n << " x 90deg "
+                  << (cw ? "CW" : "CCW") << " (" << STEPS_PER_QUARTER * n
+                  << " steps)" << std::endl;
+        // Only the moving motor is powered; it stays enabled through the settle
+        // time so it holds position while the face comes to rest.
+        targets[i]->enable();
+        targets[i]->move(STEPS_PER_QUARTER * n, cw, abort_);
+        std::this_thread::sleep_for(SETTLE_TIME);
+        targets[i]->disable();
+      }
+    } catch (...) {
+      park();
+      throw;
     }
+  }
 
-    void park() noexcept override { en_.try_set(1); }
+  void park() noexcept override {
+    for (auto &m : motors_)
+      m.try_disable();
+  }
 
-   private:
-    Motor* find(char face) {
-        for (auto& m : motors_)
-            if (m.face == face) return &m;
-        return nullptr;
-    }
+private:
+  Motor *find(char face) {
+    for (auto &m : motors_)
+      if (m.face == face)
+        return &m;
+    return nullptr;
+  }
 
-    const std::atomic<bool>* abort_;
-    Pin en_;
-    std::vector<Motor> motors_;
+  const std::atomic<bool> *abort_;
+  std::vector<Motor> motors_;
 };
 
-}  // namespace
+} // namespace
 
-std::unique_ptr<MotorController> make_gpio_motors(const std::atomic<bool>* abort) {
-    return std::make_unique<GpioMotors>(abort);
+std::unique_ptr<MotorController>
+make_gpio_motors(const std::atomic<bool> *abort) {
+  return std::make_unique<GpioMotors>(abort);
 }
 
 bool gpio_motors_available() { return true; }
 
-}  // namespace hal
+} // namespace hal
 
-#else  // !HAL_HAVE_GPIOD
+#else // !HAL_HAVE_GPIOD
 
 namespace hal {
 
-std::unique_ptr<MotorController> make_gpio_motors(const std::atomic<bool>*) {
-    throw std::runtime_error("this build has no GPIO motor support (libgpiod not found); use --dry-run");
+std::unique_ptr<MotorController> make_gpio_motors(const std::atomic<bool> *) {
+  throw std::runtime_error("this build has no GPIO motor support (libgpiod not "
+                           "found); use --dry-run");
 }
 
 bool gpio_motors_available() { return false; }
 
-}  // namespace hal
+} // namespace hal
 
 #endif
