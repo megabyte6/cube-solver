@@ -1,9 +1,9 @@
-"""Client for the C++ cube executor.
+"""Internal: the process and pipe layer that talks to the C++ cube executor.
 
-Implements the Python side of the command protocol (see README.md): starts the executor as a
+Callers should use cube_robot.api instead. This module implements the Python side of the command protocol (see README.md): starts the executor as a
 child process and talks to it over stdin/stdout, one line per message, strict request/response.
 
-    with Robot("build/app/cube_solver", args=["--dry-run"]) as robot:
+    with Executor("build/app/cube_solver", args=["--dry-run"]) as robot:
         robot.ping()
         robot.move("R", "U'")
         moves = robot.solve(state)
@@ -23,7 +23,7 @@ from typing import IO, Iterable, List, Optional, Sequence, Union
 __all__ = [
     "DEFAULT_EXECUTABLE",
     "MotorFaultError",
-    "Robot",
+    "Executor",
     "RobotError",
     "RobotException",
     "RobotProcessError",
@@ -91,7 +91,7 @@ class Timeouts:
 _EOF = object()  # queue sentinel: the child's stdout closed
 
 
-class Robot:
+class Executor:
     """Starts the executor and blocks until it reports ``READY``."""
 
     def __init__(
@@ -182,7 +182,7 @@ class Robot:
     def returncode(self) -> Optional[int]:
         return self._proc.poll()
 
-    def __enter__(self) -> "Robot":
+    def __enter__(self) -> "Executor":
         return self
 
     def __exit__(self, *exc) -> None:

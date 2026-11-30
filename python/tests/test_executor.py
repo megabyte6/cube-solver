@@ -1,4 +1,4 @@
-"""Robot client tests against the fake executor (no C++ needed)."""
+"""Executor client tests against the fake executor (no C++ needed)."""
 
 import logging
 import sys
@@ -8,9 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cube_robot import (  # noqa: E402
+from cube_robot._executor import (  # noqa: E402
     MotorFaultError,
-    Robot,
+    Executor,
     RobotError,
     RobotProcessError,
     RobotProtocolError,
@@ -24,8 +24,8 @@ FAST = Timeouts(startup=5, ping=1, move=1, move_per_move=0.1, solve=2, quit=2)
 
 
 def fake(*args, timeouts=FAST):
-    # Python runs the fake; Robot treats sys.executable as the "executable" path.
-    return Robot(sys.executable, args=["-u", FAKE, *args], timeouts=timeouts)
+    # Python runs the fake; Executor treats sys.executable as the "executable" path.
+    return Executor(sys.executable, args=["-u", FAKE, *args], timeouts=timeouts)
 
 
 class RobotTests(unittest.TestCase):
@@ -89,11 +89,11 @@ class RobotTests(unittest.TestCase):
 
     def test_child_fails_at_startup(self):
         with self.assertRaises(RobotProcessError):
-            Robot(sys.executable, args=["-c", "import sys; sys.exit(5)"], timeouts=FAST)
+            Executor(sys.executable, args=["-c", "import sys; sys.exit(5)"], timeouts=FAST)
 
     def test_missing_executable(self):
         with self.assertRaises(RobotProcessError):
-            Robot("/nonexistent/cube_solver", timeouts=FAST)
+            Executor("/nonexistent/cube_solver", timeouts=FAST)
 
     def test_garbage_reply(self):
         with fake("--garbage-on", "PING") as r:
@@ -101,7 +101,7 @@ class RobotTests(unittest.TestCase):
                 r.ping()
 
     def test_close_is_idempotent_and_forwards_stderr(self):
-        with self.assertLogs("cube_robot.robot.executor", level=logging.INFO) as logs:
+        with self.assertLogs("cube_robot._executor.executor", level=logging.INFO) as logs:
             r = fake()
             r.ping()
             r.close()

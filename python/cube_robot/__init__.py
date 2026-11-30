@@ -1,10 +1,13 @@
-"""Python side of the cube robot: client for the C++ executor."""
+"""Python side of the cube robot.
+
+Use cube_robot.api: start(), rotate(), submit_face(), solve(), stop(). The process and
+stdin/stdout protocol layer (cube_robot._executor) is internal.
+"""
 
 from . import api
-from .robot import (
+from ._executor import (
     DEFAULT_EXECUTABLE,
     MotorFaultError,
-    Robot,
     RobotError,
     RobotException,
     RobotProcessError,
@@ -12,16 +15,18 @@ from .robot import (
     RobotTimeoutError,
     Timeouts,
 )
+from .api import Direction, Side
 
 __all__ = [
-    "api",
     "DEFAULT_EXECUTABLE",
+    "Direction",
     "MotorFaultError",
-    "Robot",
     "RobotError",
     "RobotException",
     "RobotProcessError",
     "RobotProtocolError",
     "RobotTimeoutError",
+    "Side",
     "Timeouts",
+    "api",
 ]

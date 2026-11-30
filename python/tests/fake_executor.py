@@ -9,6 +9,7 @@ import sys
 import time
 
 SOLVED = "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB"
+SOLVED_HEX = "ff0000000000" "00ff00000000" "0000ff000000" "000000ff0000" "00000000ff00" "0000000000ff"
 FACES = set("UDLRFB")
 
 
@@ -64,9 +65,9 @@ def main() -> int:
         elif cmd == "SOLVE":
             if len(args) != 1:
                 reply("ERR BAD_ARGS SOLVE needs exactly one cube state")
-            elif len(args[0]) != 54:
+            elif len(args[0]) not in (54, 72):
                 reply("ERR BAD_STATE wrong length")
-            elif args[0] == SOLVED:
+            elif args[0] in (SOLVED, SOLVED_HEX):
                 reply("OK")
             else:
                 reply("OK R U R' U'")

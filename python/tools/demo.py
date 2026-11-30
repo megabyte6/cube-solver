@@ -3,7 +3,7 @@
 
 The scramble and the verification use cube_robot.facelets (a 3D-geometry cube model that shares
 no code or tables with the C++ solver). The solve goes through the real path the robot uses:
-Robot -> cube_solver (in --dry-run mode, so no motors) -> SOLVE with color bitmaps.
+cube_robot.api (submit_face x 6, solve) -> cube_solver (in --dry-run mode, so no motors).
 
     python3 tools/demo.py                              # one random 25-move scramble
     python3 tools/demo.py --scramble "R U R' U' F2 D"  # your own scramble
@@ -19,8 +19,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cube_robot import DEFAULT_EXECUTABLE, Robot, RobotError, Timeouts  # noqa: E402
-from cube_robot.bitmaps import encode  # noqa: E402
+from cube_robot import DEFAULT_EXECUTABLE, RobotError, Timeouts, api  # noqa: E402
+from cube_robot.bitmaps import FACE_ORDER, encode, to_faces  # noqa: E402
 from cube_robot.facelets import FACES, SOLVED, apply_moves, is_solved, to_net  # noqa: E402
 
 
@@ -49,11 +49,12 @@ def main() -> int:
     a = ap.parse_args()
 
     rng = random.Random(a.seed)
-    args = ["--dry-run"] + (["--tables", a.tables] if a.tables else [])
-    print(f"starting {a.exe} {' '.join(args)} ...")
+    args = ["--tables", a.tables] if a.tables else []
+    print(f"starting {a.exe} --dry-run {' '.join(args)} ...")
     failures, lengths = 0, []
 
-    with Robot(a.exe, args=args, timeouts=Timeouts(startup=120)) as robot:
+    api.start(a.exe, dry_run=True, args=args, timeouts=Timeouts(startup=120))
+    try:
         count = 1 if (a.scramble or a.state) else a.count
         for k in range(count):
             if a.state:
@@ -68,11 +69,15 @@ def main() -> int:
                 print(f"cannot encode the state as bitmaps: {e}")
                 failures += 1
                 continue
+            # Hand the faces over the way the camera code would: one side at a time.
+            for side, colors in zip(FACE_ORDER, to_faces(bitmaps)):
+                api.submit_face(side, colors)
             t0 = time.monotonic()
             try:
-                solution = robot.solve(bitmaps)
+                solution = api.solve()
             except RobotError as e:
                 print(f"solver rejected the state: {e.code} {e.message}")
+                api.reset_faces()
                 failures += 1
                 continue
             dt = time.monotonic() - t0
@@ -91,6 +96,8 @@ def main() -> int:
             print(f"solution ({len(solution)} moves, {dt:.3f} s incl. dry-run): {' '.join(solution)}\n")
             print(f"after applying the solution (independent model):\n{to_net(final)}\n")
             print("SOLVED" if ok else "NOT SOLVED")
+    finally:
+        api.stop()
 
     if count > 1 or a.quiet:
         avg = sum(lengths) / len(lengths) if lengths else 0

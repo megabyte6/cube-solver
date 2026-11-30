@@ -1,4 +1,4 @@
-"""End-to-end: Robot against the real C++ executor in --dry-run mode.
+"""End-to-end: Executor against the real C++ executor in --dry-run mode.
 
 Needs a built executable ($CUBE_SOLVER_BIN, default build/app/cube_solver). Solver tables are
 taken from $TWOPHASE_TABLE_DIR (default: next to the executable) and generated if missing.
@@ -15,12 +15,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cube_robot.bitmaps import encode  # noqa: E402
+from cube_robot import api  # noqa: E402
+from cube_robot.bitmaps import _kociemba_square  # noqa: E402
 from cube_robot.facelets import apply_moves, is_solved  # noqa: E402
 
-from cube_robot import (  # noqa: E402
+from cube_robot._executor import (  # noqa: E402
     DEFAULT_EXECUTABLE,
     MotorFaultError,
-    Robot,
+    Executor,
     RobotError,
     RobotProcessError,
     Timeouts,
@@ -43,7 +45,7 @@ def args(*extra):
 @unittest.skipUnless(os.access(EXE, os.X_OK), f"executor not built: {EXE}")
 class EndToEndTests(unittest.TestCase):
     def test_full_session(self):
-        with Robot(EXE, args(), TIMEOUTS) as r:
+        with Executor(EXE, args(), TIMEOUTS) as r:
             r.ping()
             # A face-turn "scan plan" followed by solving the resulting state.
             r.move("U")
@@ -55,13 +57,13 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
 
     def test_solve_with_bitmaps(self):
-        with Robot(EXE, args(), TIMEOUTS) as r:
+        with Executor(EXE, args(), TIMEOUTS) as r:
             moves = r.solve(encode(SCRAMBLED))
             self.assertTrue(is_solved(apply_moves(SCRAMBLED, moves)), moves)
             self.assertEqual(r.solve(encode(SOLVED)), [])
 
     def test_every_error_code(self):
-        with Robot(EXE, args("--fault-after", "3"), TIMEOUTS) as r:
+        with Executor(EXE, args("--fault-after", "3"), TIMEOUTS) as r:
             cases = [
                 ("BAD_COMMAND", lambda: r._cmd("DANCE", 2)),
                 ("BAD_ARGS", lambda: r._cmd("PING extra", 2)),
@@ -133,13 +135,36 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("parked", err)
 
     def test_executor_killed_mid_move(self):
-        r = Robot(EXE, args("--move-delay", "2000"), TIMEOUTS)
+        r = Executor(EXE, args("--move-delay", "2000"), TIMEOUTS)
         import threading
         threading.Timer(0.3, r._proc.kill).start()
         with self.assertRaises(RobotProcessError) as cm:
             r.move("R", "R")
         self.assertEqual(cm.exception.returncode, -signal.SIGKILL)
         r.close()
+
+
+@unittest.skipUnless(os.access(EXE, os.X_OK), f"executor not built: {EXE}")
+class ApiEndToEndTests(unittest.TestCase):
+    def test_scan_with_turns_then_solve(self):
+        # Scan SCRAMBLED with turns in between (all six sides, then three turns, then R again), and
+        # check the solution the executor ran really solves the cube as it ended up.
+        def seen(state, side):
+            return [state[_kociemba_square(side, s)] for s in range(1, 10)]
+
+        api.start(EXE, args=args(), timeouts=TIMEOUTS)
+        try:
+            cube = SCRAMBLED
+            for side in "UFDBLR":
+                api.submit_face(side, seen(cube, side))
+            api.rotate("U")
+            api.rotate_many([("R", "ccw"), ("F", "half")])
+            cube = apply_moves(cube, "U R' F2")
+            api.submit_face("R", seen(cube, "R"))  # re-seeing a side is fine
+            moves = api.solve()
+            self.assertTrue(is_solved(apply_moves(cube, moves)), moves)
+        finally:
+            api.stop()
 
 
 if __name__ == "__main__":

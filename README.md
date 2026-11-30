@@ -7,7 +7,7 @@ Software component for a robotic Rubik's Cube solver
 app/       cube_solver executable: protocol executor driven by the Python program
 hal/       hardware abstraction layer: stepper motors (libgpiod) and a dry-run backend
   tools/              `cube_motor U F2 R-` bench-test CLI for turning faces directly
-python/    cube_robot: Python `Robot` client for the executor, with tests
+python/    cube_robot: Python API (`cube_robot.api`) for the executor, with tests
 solver/    twophase library: C++ port of Kociemba's two-phase algorithm
   include/twophase/   public headers (twophase.hpp includes everything)
   src/                implementation
@@ -125,7 +125,7 @@ For example, a solved cube is
 `ff0000000000 00ff00000000 0000ff000000 000000ff0000 00000000ff00 0000000000ff`
 (spaces added for reading). `python/cube_robot/bitmaps.py` builds the bytes:
 `from_faces(faces)` takes 6 faces (U F D B L R), each 9 color numbers 1–6 in reading order.
-`encode(state)` converts a 54-letter state, and `Robot.solve(data)` sends them as hex. The C++
+`encode(state)` converts a 54-letter state, and `api.solve()` sends them as hex. The C++
 decoder is `app/src/bitmap_state.cpp`.
 
 For typing by hand, `SOLVE` also accepts the 54-letter Kociemba string described under Solver.
@@ -165,33 +165,39 @@ build/solver/twophase --tables build/app/twophase --generate   # once: tables ne
 build/app/cube_solver --dry-run
 ```
 
-From Python:
+### Python API
+
+Callers use `cube_robot.api`. Starting the executor and the stdin/stdout protocol are internal
+(`cube_robot/_executor.py`).
 
 ```python
-from cube_robot import Robot, RobotError, MotorFaultError
-from cube_robot.bitmaps import from_faces
-
-with Robot("build/app/cube_solver", args=["--dry-run"]) as robot:
-    robot.move("U")
-    moves = robot.solve(from_faces(faces))   # e.g. ["R", "U'", "F2", ...]
-```
-
-To just turn sides, use the function API in `cube_robot.api`:
-
-```python
-from cube_robot import api
+from cube_robot import api, RobotError, MotorFaultError
 from cube_robot.api import Side, Direction
 
 api.start(dry_run=True)                          # launch cube_solver, wait for READY
+
+api.submit_face("U", u_colors)                   # what the camera sees on U right now
+api.rotate("R", Direction.CCW)                   # turn sides to bring others into view
+api.submit_face("F", f_colors)                   # ...keep submitting until all 54 stickers are seen
+moves = api.solve()                              # solve and run it, e.g. ["R", "U'", "F2", ...]
+
 api.rotate(Side.U)                               # U  (clockwise looking at the side)
-api.rotate("R", Direction.CCW)                   # R'
 api.rotate("F", "half")                          # F2
 api.rotate_many([("L", "cw"), ("D", "ccw")])     # L D' as one MOVE command
 api.stop()                                       # QUIT: park motors, wait for exit
 ```
 
-Each call blocks until the motors stop. `api.robot()` returns the underlying `Robot` if you
-need `solve()`.
+- `submit_face(side, colors)` takes the 9 colors the camera sees on that side *now*, in reading
+  order on the bitmap net above (B upside down). Each color is a side letter or `Side` (the
+  side whose center has that color) or a number 1–6 for the centers of U F D B L R. The center
+  must match the side.
+- The API remembers every turn made after a face was submitted and moves those stickers along,
+  so faces can be captured at any point during scanning. `solve()` raises `ValueError` if
+  any sticker hasn't been seen yet. A turn can carry unseen stickers onto a side you already
+  submitted, so the scan plan must still cover all 54 stickers. Submitting a side again
+  replaces what was seen before.
+- `rotate` and `solve` block until the motors stop. A `MOTOR_FAULT` makes the API forget the
+  submitted faces (the cube's position is unknown), and `reset_faces()` does so on request.
 
 Python tests (fake executor + end-to-end against `--dry-run`) run as part of `ctest`, or with
 `cd python && python3 -m unittest discover -s tests`.
