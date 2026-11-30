@@ -176,6 +176,23 @@ with Robot("build/app/cube_solver", args=["--dry-run"]) as robot:
     moves = robot.solve(from_faces(faces))   # e.g. ["R", "U'", "F2", ...]
 ```
 
+To just turn sides, use the function API in `cube_robot.api`:
+
+```python
+from cube_robot import api
+from cube_robot.api import Side, Direction
+
+api.start(dry_run=True)                          # launch cube_solver, wait for READY
+api.rotate(Side.U)                               # U  (clockwise looking at the side)
+api.rotate("R", Direction.CCW)                   # R'
+api.rotate("F", "half")                          # F2
+api.rotate_many([("L", "cw"), ("D", "ccw")])     # L D' as one MOVE command
+api.stop()                                       # QUIT: park motors, wait for exit
+```
+
+Each call blocks until the motors stop. `api.robot()` returns the underlying `Robot` if you
+need `solve()`.
+
 Python tests (fake executor + end-to-end against `--dry-run`) run as part of `ctest`, or with
 `cd python && python3 -m unittest discover -s tests`.
 
