@@ -46,6 +46,11 @@ constexpr long OVERSHOOT_STEPS = static_cast<long>(
 constexpr auto SETTLE_TIME =
     std::chrono::milliseconds(150); // pause after each turn
 
+// Flip every motor's DIR signal. Set this when all faces turn the wrong way
+// (e.g. the motors or their wiring are reversed); "clockwise" always means
+// clockwise looking at the face, whatever level that needs on the DIR pin.
+constexpr bool INVERT_DIR = true;
+
 constexpr auto ENABLE_DELAY =
     std::chrono::milliseconds(2); // driver wake-up after EN goes low
 
@@ -205,7 +210,7 @@ public:
   void try_disable() noexcept { en_.try_set(1); }
 
   void move(long steps, bool cw, const std::atomic<bool> *abort) {
-    dir_.set(cw ? 1 : 0);
+    dir_.set(cw != INVERT_DIR ? 1 : 0);
     timespec ts{0, 5000};
     nanosleep(&ts, nullptr);
 
