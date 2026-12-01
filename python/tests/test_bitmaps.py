@@ -13,7 +13,7 @@ from cube_robot.facelets import FACES, SOLVED, apply_moves  # noqa: E402
 # Worked out by hand from the net in cube_robot/bitmaps.py (same vectors as the C++ tests).
 # Bytes per color (U F D B L R), faces U F D B L R.
 HEX_SOLVED = "ff0000000000" "00ff00000000" "0000ff000000" "000000ff0000" "00000000ff00" "0000000000ff"
-# After U: B is upside down, so its Kociemba top row is its bitmap bottom row (0x07).
+# After U: B is upside down, so the row next to U is its bottom row (0x07).
 HEX_AFTER_U = "ff0000000000" "001f0000e000" "0000ff000000" "000000f800e0" "000000071f00" "00e00000001f"
 # After R: on B the column next to R is the bitmap's right column (squares 3,6,9 = 0x29).
 HEX_AFTER_R = "d60000290000" "29d600000000" "0029d6000000" "000029d60000" "00000000ff00" "0000000000ff"

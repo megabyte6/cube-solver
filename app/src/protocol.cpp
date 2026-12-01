@@ -2,6 +2,7 @@
 
 #include <array>
 #include <exception>
+#include <stdexcept>
 
 #include "bitmap_state.hpp"
 #include "twophase/cubiecube.hpp"
@@ -83,8 +84,63 @@ hal::FaceTurn solver_move_to_turn(int m) {
     return {"URFDLB"[twophase::move_face(m)], kQuarters[twophase::move_power(m)]};
 }
 
-CommandProcessor::CommandProcessor(hal::MotorController& motors, const twophase::Solver& solver, SolveOptions opts)
-    : motors_(motors), solver_(solver), opts_(opts) {}
+namespace {
+
+int turn_to_solver_move(const hal::FaceTurn& t) {
+    const int face = static_cast<int>(std::string("URFDLB").find(t.face));
+    return 3 * face + (t.quarters == 1 ? 0 : t.quarters == 2 ? 1 : 2);
+}
+
+std::vector<hal::FaceTurn> parse_moves_or_throw(const std::string& text) {
+    std::vector<hal::FaceTurn> turns;
+    for (const auto& tok : split(text)) {
+        try {
+            turns.push_back(parse_move(tok));
+        } catch (const ProtocolError& e) {
+            throw std::invalid_argument(e.message);
+        }
+    }
+    return turns;
+}
+
+}  // namespace
+
+void add_substitution(Substitutions& subs, const std::string& spec) {
+    const auto eq = spec.find('=');
+    if (eq == std::string::npos) throw std::invalid_argument("substitution '" + spec + "' needs the form MOVE=MOVES");
+    const auto from = parse_moves_or_throw(spec.substr(0, eq));
+    const auto to = parse_moves_or_throw(spec.substr(eq + 1));
+    if (from.size() != 1)
+        throw std::invalid_argument("substitution '" + spec + "' must have exactly one move before '='");
+    if (to.empty()) throw std::invalid_argument("substitution '" + spec + "' has no moves after '='");
+
+    // The rest of the system assumes the requested move happened, so the replacement must
+    // have exactly the same effect on the cube.
+    twophase::CubieCube want, got;
+    want.apply_move(turn_to_solver_move(from[0]));
+    for (const auto& t : to) got.apply_move(turn_to_solver_move(t));
+    if (!(want == got))
+        throw std::invalid_argument("substitution '" + spec + "': the moves after '=' don't have the same effect as " +
+                                    format_move(from[0]));
+    subs[format_move(from[0])] = to;
+}
+
+std::vector<hal::FaceTurn> apply_substitutions(const Substitutions& subs, const std::vector<hal::FaceTurn>& turns) {
+    if (subs.empty()) return turns;
+    std::vector<hal::FaceTurn> out;
+    for (const auto& t : turns) {
+        const auto it = subs.find(format_move(t));
+        if (it == subs.end())
+            out.push_back(t);
+        else
+            out.insert(out.end(), it->second.begin(), it->second.end());
+    }
+    return out;
+}
+
+CommandProcessor::CommandProcessor(hal::MotorController& motors, const twophase::Solver& solver, SolveOptions opts,
+                                   Substitutions subs)
+    : motors_(motors), solver_(solver), opts_(opts), subs_(std::move(subs)) {}
 
 std::string CommandProcessor::handle(const std::string& raw) {
     std::string line = raw;
@@ -125,7 +181,7 @@ std::string CommandProcessor::handle(const std::string& raw) {
 }
 
 void CommandProcessor::run_turns(const std::vector<hal::FaceTurn>& turns) {
-    if (!turns.empty()) motors_.run(turns);
+    if (!turns.empty()) motors_.run(apply_substitutions(subs_, turns));
 }
 
 std::string CommandProcessor::cmd_move(const std::vector<std::string>& args) {
@@ -162,8 +218,8 @@ std::string CommandProcessor::cmd_solve(const std::vector<std::string>& args) {
 
     // UNSOLVABLE: well-formed but not a reachable position.
     for (int k = 0; k < 6; ++k)
-        if (state[9 * k + 4] != "URFDLB"[k])
-            throw ProtocolError{"UNSOLVABLE", std::string("center of face ") + "URFDLB"[k] + " is " + state[9 * k + 4]};
+        if (state[9 * k + 4] != "UFDBLR"[k])
+            throw ProtocolError{"UNSOLVABLE", std::string("center of face ") + "UFDBLR"[k] + " is " + state[9 * k + 4]};
     twophase::FaceCube fc;
     fc.from_string(state);
     if (auto err = fc.to_cubie_cube().verify()) {

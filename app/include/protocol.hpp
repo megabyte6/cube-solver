@@ -2,6 +2,7 @@
 // Pure parsing and dispatch: no I/O.
 #pragma once
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,9 +35,24 @@ std::string format_move(const hal::FaceTurn& turn);
 // Convert a solver move index (twophase::Move) to a face turn.
 hal::FaceTurn solver_move_to_turn(int m);
 
+// Turns the motors run in place of a given turn, keyed by that turn in Singmaster notation
+// (e.g. "R'" -> R' R' R). A workaround for a motor that struggles with one move. Applies to
+// MOVE and SOLVE alike; replies still list the moves as requested. Replacements are not
+// themselves substituted again, so a turn may appear in its own replacement.
+using Substitutions = std::map<std::string, std::vector<hal::FaceTurn>>;
+
+// Parse a substitution such as "R'=R' R' R" and add it to `subs` (replacing any earlier one
+// for the same turn). Throws std::invalid_argument if the text is malformed, a move is
+// unknown, or the replacement doesn't leave the cube in the same state as the original turn.
+void add_substitution(Substitutions& subs, const std::string& spec);
+
+// The turns the motors actually run for `turns`, after substitutions.
+std::vector<hal::FaceTurn> apply_substitutions(const Substitutions& subs, const std::vector<hal::FaceTurn>& turns);
+
 class CommandProcessor {
    public:
-    CommandProcessor(hal::MotorController& motors, const twophase::Solver& solver, SolveOptions opts = {});
+    CommandProcessor(hal::MotorController& motors, const twophase::Solver& solver, SolveOptions opts = {},
+                     Substitutions subs = {});
 
     // Handle one command line (without the trailing newline) and return exactly one reply line
     // (without newline). Never throws for bad input. hal::MotionAborted propagates to the caller.
@@ -53,6 +69,7 @@ class CommandProcessor {
     hal::MotorController& motors_;
     const twophase::Solver& solver_;
     SolveOptions opts_;
+    Substitutions subs_;
     bool quit_ = false;
 };
 

@@ -13,8 +13,8 @@
 //          D
 //          B        <- B hangs below D, so it is upside down
 //
-// The centers are fixed, so they are not sent. U, F, D, L and R are oriented
-// as in the Kociemba facelet string; B is rotated 180 degrees from it.
+// The centers are fixed, so they are not sent. The 54-letter facelet string
+// uses the same layout (face order and square numbering).
 #pragma once
 
 #include <array>
@@ -29,13 +29,13 @@ inline constexpr size_t kBitmapHexDigits = 2 * kBitmapBytes;
 using Bitmaps = std::array<uint8_t, kBitmapBytes>;
 
 // Parse 72 hex digits (either case) into bitmaps and convert them to a
-// 54-letter Kociemba facelet string. Throws ProtocolError{BAD_STATE} if the
+// 54-letter facelet string (face order U F D B L R). Throws ProtocolError{BAD_STATE} if the
 // text isn't 72 hex digits, or if a square has no color or several colors.
 // Does not check the color counts or solvability.
 std::string bitmap_hex_to_facelets(const std::string& hex);
 
 // Inverse of the above (for tests and tools). `facelets` must be 54 letters
-// from URFDLB with the correct centers.
+// from UFDBLR with the correct centers.
 Bitmaps facelets_to_bitmaps(const std::string& facelets);
 std::string bitmaps_to_hex(const Bitmaps& bitmaps);
 

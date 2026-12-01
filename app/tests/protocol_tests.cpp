@@ -42,7 +42,7 @@ std::string code_of(const std::string& reply) {
     return reply.substr(4, sp == std::string::npos ? std::string::npos : sp - 4);
 }
 
-const std::string kSolved = "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB";
+const std::string kSolved = "UUUUUUUUUFFFFFFFFFDDDDDDDDDBBBBBBBBBLLLLLLLLLRRRRRRRRR";
 
 }  // namespace
 
@@ -86,6 +86,41 @@ TEST(counterclockwise_is_one_reverse_turn) {
     std::cout << "  " << reply << "\n";
     CHECK_EQ(motors.done.size(), twophase::parse_moves(reply.substr(3)).size());
     CHECK(reply.find('3') == std::string::npos);
+    CHECK(motors.cube == twophase::CubieCube{});
+}
+
+TEST(substitutions) {
+    robot::Substitutions subs;
+    robot::add_substitution(subs, "R'=R' R' R");
+    robot::add_substitution(subs, " U2 = U U ");
+    for (const char* bad : {"R'", "R'=", "=R", "R' U=R'", "R'=R", "R'=R' Q", "R'=R' R' R U"}) {
+        bool threw = false;
+        try {
+            robot::add_substitution(subs, bad);
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        if (!threw) ::tf::fail(__FILE__, __LINE__, std::string("accepted bad substitution '") + bad + "'");
+    }
+
+    // The motors run the replacements; the reply and the cube's final state are unchanged.
+    FakeMotors motors;
+    robot::CommandProcessor p(motors, solver(), {}, subs);
+    CHECK_EQ(p.handle("MOVE F R' U2 R"), std::string("OK"));
+    std::string ran;
+    for (const auto& t : motors.done) ran += robot::format_move(t) + " ";
+    CHECK_EQ(ran, std::string("F R' R' R U U R "));
+    twophase::CubieCube expected;
+    for (const char* m : {"F", "R'", "U2", "R"})
+        expected.apply_move(FakeMotors::to_solver_move(robot::parse_move(m)));
+    CHECK(motors.cube == expected);
+
+    // SOLVE replies with the solver's moves and still solves the cube.
+    twophase::CubieCube scrambled;
+    scrambled.apply_moves(twophase::parse_moves("R3 U2 F1 R3 D1 L3 B2 R3"));
+    motors.cube = scrambled;
+    const std::string reply = p.handle("SOLVE " + scrambled.to_facelet_cube().to_string());
+    CHECK_EQ(reply.substr(0, 3), std::string("OK "));
     CHECK(motors.cube == twophase::CubieCube{});
 }
 
@@ -193,7 +228,7 @@ TEST(bitmap_hand_worked_examples) {
                                            "0000000000ff"),
              kSolved);
     // After U: top rows cycle F->L->B->R->F. B is upside down in the net, so
-    // its Kociemba top row is its bitmap bottom row (squares 7-9 = 0x07).
+    // the row next to U is its bottom row (squares 7-9 = 0x07).
     const std::string after_u = "ff0000000000"   // U
                                 "001f0000e000"   // F: rest of F, top of L
                                 "0000ff000000"   // D

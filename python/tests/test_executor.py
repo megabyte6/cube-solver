@@ -19,7 +19,7 @@ from cube_robot._executor import (  # noqa: E402
 )
 
 FAKE = str(Path(__file__).with_name("fake_executor.py"))
-SOLVED = "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB"
+SOLVED = "UUUUUUUUUFFFFFFFFFDDDDDDDDDBBBBBBBBBLLLLLLLLLRRRRRRRRR"
 FAST = Timeouts(startup=5, ping=1, move=1, move_per_move=0.1, solve=2, quit=2)
 
 

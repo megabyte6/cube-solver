@@ -30,12 +30,32 @@ inline constexpr uint8_t edgeColor[12][2] = {
 };
 // clang-format on
 
+// Layout of 54-letter cube strings: faces in order U F D B L R, each read row by row on this
+// net (B hangs below D, so it is upside down), the same layout as the robot's bitmap format:
+//
+//          U
+//       L  F  R
+//          D
+//          B
+//
+// The internal Color/Facelet numbering (U R F D L B, B seen from behind with U on top) is
+// Kociemba's, which the lookup tables depend on, so from_string/to_string convert.
+inline constexpr uint8_t kStringFaceOrder[6] = {U, F, D, B, L, R};
+
+// Index into a cube string of internal facelet i (0..53).
+constexpr int string_index(int i) {
+    int block = 0;
+    while (kStringFaceOrder[block] != i / 9) ++block;
+    const int pos = i % 9;
+    return 9 * block + (i / 9 == B ? 8 - pos : pos);  // B is rotated 180 degrees
+}
+
 struct FaceCube {
     std::array<uint8_t, 54> f;
 
     FaceCube();  // solved cube
 
-    // Parse a 54-letter cube string. Returns an error message, or std::nullopt if the string is OK.
+    // Parse a 54-letter cube string (face order U F D B L R). Returns an error message, or std::nullopt if the string is OK.
     std::optional<std::string> from_string(const std::string& s);
 
     std::string to_string() const;

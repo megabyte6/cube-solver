@@ -39,7 +39,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--scramble", help="scramble moves, e.g. \"R U R' U'\"")
-    src.add_argument("--state", help="54-letter cube state (Kociemba layout)")
+    src.add_argument("--state", help="54-letter cube state (faces U F D B L R)")
     ap.add_argument("--count", type=int, default=1, help="number of random cubes (default 1)")
     ap.add_argument("--length", type=int, default=25, help="random scramble length (default 25)")
     ap.add_argument("--seed", type=int, help="random seed, for repeatable runs")

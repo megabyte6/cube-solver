@@ -5,8 +5,9 @@ every sticker is a 3D position plus a surface normal, and a face turn rotates th
 layer by 90 degrees. This makes it a trustworthy cross-check of the solver's output, and it is
 also what the scanning code needs to map stickers seen after scan moves back to the start frame.
 
-State strings use the Kociemba layout: 54 letters, faces in order U R F D L B, each face read
-row by row from the standard net (see to_net()).
+State strings are 54 letters, faces in order U F D B L R, each face read row by row on the net
+drawn by to_net() (B hangs below D, so it is upside down). This is the same layout as the
+bitmap format in cube_robot.bitmaps.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from typing import Dict, Iterable, List, Sequence, Tuple, Union
 
 __all__ = ["SOLVED", "FACES", "apply_moves", "is_solved", "move_permutation", "parse_moves", "to_net"]
 
-FACES = "URFDLB"
+FACES = "UFDBLR"
 SOLVED = "".join(f * 9 for f in FACES)
 
 Vec = Tuple[int, int, int]
@@ -36,8 +37,8 @@ def _sticker_position(face: str, r: int, c: int) -> Vec:
         return (c - 1, -1, 1 - r)
     if face == "F":
         return (c - 1, 1 - r, 1)
-    if face == "B":  # seen from behind: left column is next to R
-        return (1 - c, 1 - r, -1)
+    if face == "B":  # hangs below D, upside down: top row is next to D, left column next to L
+        return (c - 1, r - 1, -1)
     if face == "R":  # seen from the right: left column is next to F
         return (1, 1 - r, 1 - c)
     if face == "L":  # seen from the left: left column is next to B
@@ -124,18 +125,20 @@ def is_solved(state: str) -> bool:
 
 
 def to_net(state: str) -> str:
-    """Printable unfolded net, U on top, then L F R B, then D."""
+    """Printable unfolded net: U on top, then L F R, then D, then B (upside down)."""
     def row(face: int, r: int) -> str:
         return " ".join(state[9 * face + 3 * r: 9 * face + 3 * r + 3])
 
-    u, r_, f, d, l, b = range(6)
+    u, f, d, b, l, r_ = range(6)
     lines = []
     for r in range(3):
         lines.append(" " * 8 + row(u, r))
     for r in range(3):
-        lines.append("  ".join(row(x, r) for x in (l, f, r_, b)))
+        lines.append("  ".join(row(x, r) for x in (l, f, r_)))
     for r in range(3):
         lines.append(" " * 8 + row(d, r))
+    for r in range(3):
+        lines.append(" " * 8 + row(b, r))
     return "\n".join(lines)
 
 

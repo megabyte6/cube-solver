@@ -156,7 +156,7 @@ class Executor:
         """Solve the cube and run the solution.
 
         `state` is the 36-byte color bitmaps (see cube_robot.bitmaps), sent as hex, or a
-        54-letter Kociemba state string. Returns the moves that were run (empty if the cube was
+        54-letter state string (faces U F D B L R). Returns the moves that were run (empty if the cube was
         already solved).
         """
         if isinstance(state, (bytes, bytearray)):

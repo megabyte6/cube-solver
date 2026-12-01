@@ -1,7 +1,7 @@
 // Robot executor: speaks the line protocol described in README.md on stdin/stdout.
 //
 //   cube_solver [--dry-run] [--tables DIR] [--max-length N] [--solve-timeout S]
-//               [--move-delay MS] [--fault-after N]
+//               [--move-delay MS] [--fault-after N] [--substitute "R'=R' R' R" ...]
 //
 // stdout carries protocol replies only. At startup the real stdout is duplicated to a private
 // descriptor and fd 1 is pointed at stderr, so stray prints from anywhere end up on stderr.
@@ -123,14 +123,16 @@ std::string default_table_dir() {
 void usage(const char* argv0) {
     std::cerr << "usage: " << argv0
               << " [--dry-run] [--tables DIR] [--max-length N] [--solve-timeout S]\n"
-                 "       [--move-delay MS] [--fault-after N]\n\n"
+                 "       [--move-delay MS] [--fault-after N] [--substitute MOVE=MOVES ...]\n\n"
                  "Reads protocol commands (PING, MOVE, SOLVE, QUIT) on stdin, one reply per line on stdout.\n"
                  "  --dry-run         no motors; log moves to stderr\n"
                  "  --tables DIR      solver tables (default: $TWOPHASE_TABLE_DIR or <exe dir>/twophase)\n"
                  "  --max-length N    accept the first solution with <= N moves (default 20)\n"
                  "  --solve-timeout S solver time budget in seconds (default 3)\n"
                  "  --move-delay MS   dry run: simulated time per turn (default 0)\n"
-                 "  --fault-after N   dry run: simulate a MOTOR_FAULT on the N-th turn\n";
+                 "  --fault-after N   dry run: simulate a MOTOR_FAULT on the N-th turn\n"
+                 "  --substitute S    run other turns in place of one, e.g. \"R'=R' R' R\" (repeatable;\n"
+                 "                    the replacement must have the same effect on the cube)\n";
 }
 
 }  // namespace
@@ -155,6 +157,7 @@ int main(int argc, char** argv) {
     std::string table_dir = default_table_dir();
     robot::SolveOptions solve_opts;
     int move_delay_ms = 0, fault_after = 0;
+    robot::Substitutions substitutions;
     try {
         for (int i = 1; i < argc; ++i) {
             const std::string a = argv[i];
@@ -174,6 +177,8 @@ int main(int argc, char** argv) {
                 move_delay_ms = std::stoi(value());
             else if (a == "--fault-after")
                 fault_after = std::stoi(value());
+            else if (a == "--substitute")
+                robot::add_substitution(substitutions, value());
             else if (a == "-h" || a == "--help") {
                 usage(argv[0]);
                 return 0;
@@ -200,7 +205,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     const twophase::Solver solver(tables);
-    robot::CommandProcessor processor(*motors, solver, solve_opts);
+    for (const auto& [from, to] : substitutions) {
+        std::cerr << "substituting " << from << " ->";
+        for (const auto& t : to) std::cerr << " " << robot::format_move(t);
+        std::cerr << std::endl;
+    }
+    robot::CommandProcessor processor(*motors, solver, solve_opts, std::move(substitutions));
 
     // Watch for the controller disappearing while we are busy moving.
     std::thread([] {

@@ -11,7 +11,7 @@ using namespace twophase;
 
 namespace {
 
-const std::string kReadmeCube = "DUUBULDBFRBFRRULLLBRDFFFBLURDBFDFDRFRULBLUFDURRBLBDUDL";
+const std::string kReadmeCube = "DUUBULDBFBRDFFFBLURDBFDFDRFLDUDBLBRRRULBLUFDURBFRRULLL";
 
 CubieCube superflip() {
     CubieCube c;
@@ -55,14 +55,15 @@ TEST(facelet_round_trip) {
         CHECK(!fc2.from_string(fc.to_string()));
         CHECK(fc2.to_cubie_cube() == c);
     }
-    CHECK_EQ(FaceCube().to_string(), std::string("UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB"));
+    CHECK_EQ(FaceCube().to_string(), std::string("UUUUUUUUUFFFFFFFFFDDDDDDDDDBBBBBBBBBLLLLLLLLLRRRRRRRRR"));
 }
 
 TEST(to_2dstring_layout) {
     const std::string s = FaceCube().to_2dstring();
-    CHECK_EQ(std::count(s.begin(), s.end(), '\n'), 9);
+    CHECK_EQ(std::count(s.begin(), s.end(), '\n'), 12);
     CHECK_EQ(s.substr(0, 7), std::string("   UUU\n"));
-    CHECK_EQ(s.substr(21, 13), std::string("LLLFFFRRRBBB\n"));
+    CHECK_EQ(s.substr(21, 10), std::string("LLLFFFRRR\n"));
+    CHECK_EQ(s.substr(s.size() - 7), std::string("   BBB\n"));
 }
 
 TEST(coordinates_round_trip) {

@@ -28,7 +28,6 @@ __all__ = ["FACE_ORDER", "NUM_BYTES", "from_faces", "to_faces", "encode", "decod
 FACE_ORDER = "UFDBLR"  # face k+1 / color k+1 of the bitmap format
 NUM_BYTES = 36
 _SQUARES = (1, 2, 3, 4, 6, 7, 8, 9)  # MSB first
-_KOCIEMBA_ORDER = "URFDLB"
 
 
 def from_faces(faces: Sequence[Sequence[int]]) -> bytes:
@@ -69,28 +68,26 @@ def to_faces(data: bytes) -> List[List[int]]:
     return faces
 
 
-def _kociemba_square(face: str, square: int) -> int:
-    pos = square - 1
-    if face == "B":  # upside down in the bitmap net
-        pos = 8 - pos
-    return 9 * _KOCIEMBA_ORDER.index(face) + pos
+def _state_square(face: str, square: int) -> int:
+    """Index into a 54-letter state string of `square` (1..9) on `face` (same net as the bitmaps)."""
+    return 9 * FACE_ORDER.index(face) + square - 1
 
 
 def encode(state: str) -> bytes:
-    """Bitmaps for a 54-letter Kociemba state string (as used by cube_robot.facelets)."""
+    """Bitmaps for a 54-letter state string (as used by cube_robot.facelets)."""
     if len(state) != 54:
         raise ValueError("state must have 54 facelets")
     faces = [
-        [FACE_ORDER.index(state[_kociemba_square(face, s)]) + 1 for s in range(1, 10)]
+        [FACE_ORDER.index(state[_state_square(face, s)]) + 1 for s in range(1, 10)]
         for face in FACE_ORDER
     ]
     return from_faces(faces)
 
 
 def decode(data: bytes) -> str:
-    """54-letter Kociemba state string for the given bitmaps."""
+    """54-letter state string for the given bitmaps."""
     state = ["?"] * 54
     for face, squares in zip(FACE_ORDER, to_faces(data)):
         for s, color in enumerate(squares, start=1):
-            state[_kociemba_square(face, s)] = FACE_ORDER[color - 1]
+            state[_state_square(face, s)] = FACE_ORDER[color - 1]
     return "".join(state)

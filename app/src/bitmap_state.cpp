@@ -8,17 +8,12 @@ namespace robot {
 
 namespace {
 
-constexpr char kBitmapFaces[] = "UFDBLR";  // face / color k+1 of the bitmap format
-constexpr char kKociembaFaces[] = "URFDLB";
+// Face / color k+1 of the bitmap format. Facelet strings use the same layout.
+constexpr char kBitmapFaces[] = "UFDBLR";
 constexpr int kSquares[8] = {1, 2, 3, 4, 6, 7, 8, 9};  // MSB first
 
-// Index into the Kociemba facelet string of `square` (1..9) on bitmap face f.
-int facelet_index(int f, int square) {
-    const char face = kBitmapFaces[f];
-    int pos = square - 1;
-    if (face == 'B') pos = 8 - pos;  // B is upside down in the bitmap net
-    return 9 * static_cast<int>(std::string(kKociembaFaces).find(face)) + pos;
-}
+// Index into the facelet string of `square` (1..9) on face f.
+int facelet_index(int f, int square) { return 9 * f + square - 1; }
 
 int hex_value(char c) {
     if (c >= '0' && c <= '9') return c - '0';

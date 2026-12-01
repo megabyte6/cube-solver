@@ -36,26 +36,36 @@ directory in `$TWOPHASE_TABLE_DIR`, or `--tables DIR`). Any file that is missing
 generated and saved on startup. This takes about 1 s on a 22-core desktop and about 6 s
 on a single core. `$TWOPHASE_THREADS` limits how many threads generation uses.
 
-Cube strings are 54 facelets in the order U1..U9 R1..R9 F1..F9 D1..D9 L1..L9 B1..B9. Each
+Cube strings are 54 facelets in the order U1..U9 F1..F9 D1..D9 B1..B9 L1..L9 R1..R9. Each
 letter names the face whose center has that sticker's color. Each face is read row by row,
-top-left to bottom-right, on this net:
+top-left to bottom-right, on this net. B hangs below D, so it is upside down: B1 is the corner
+next to D and L. This is the same layout as the color bitmaps below, so square *n* of the
+*f*-th face is always at index 9(*f*−1) + *n* − 1.
 
 ```
              U1 U2 U3
              U4 U5 U6
              U7 U8 U9
-  L1 L2 L3   F1 F2 F3   R1 R2 R3   B1 B2 B3
-  L4 L5 L6   F4 F5 F6   R4 R5 R6   B4 B5 B6
-  L7 L8 L9   F7 F8 F9   R7 R8 R9   B7 B8 B9
+  L1 L2 L3   F1 F2 F3   R1 R2 R3
+  L4 L5 L6   F4 F5 F6   R4 R5 R6
+  L7 L8 L9   F7 F8 F9   R7 R8 R9
              D1 D2 D3
              D4 D5 D6
              D7 D8 D9
+             B1 B2 B3
+             B4 B5 B6
+             B7 B8 B9
 ```
 
-The solved cube is `UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB`.
+The solved cube is `UUUUUUUUUFFFFFFFFFDDDDDDDDDBBBBBBBBBLLLLLLLLLRRRRRRRRR`.
+
+This is not Kociemba's original string layout (faces U R F D L B, B read from behind), so
+strings from other two-phase tools need their face blocks reordered and B's nine letters
+reversed. Internally the solver still uses Kociemba's layout, because the lookup tables depend
+on it. `FaceCube::from_string`/`to_string` convert, and nothing outside them does.
 
 ```sh
-build/solver/twophase DUUBULDBFRBFRRULLLBRDFFFBLURDBFDFDRFRULBLUFDURRBLBDUDL
+build/solver/twophase DUUBULDBFBRDFFFBLURDBFDFDRFLDUDBLBRRRULBLUFDURBFRRULLL
 # L3 U1 B1 R2 F3 L1 F3 U2 L1 U3 B3 U2 B1 L2 F1 U2 R2 L2 B2 (19f)
 build/solver/twophase <cube> [max_length=20] [timeout_s=3]
 build/solver/twophase --to <goal> <cube>           # maneuver from cube to goal
@@ -112,7 +122,8 @@ The Python side sends the state as 36 bytes, written as 72 hex digits: `SOLVE 00
   then squares 2, 3, 4, 6, 7, 8, and bit 0 is square 9. The centers are fixed, so they aren't
   sent.
 - **Square numbering:** squares are numbered 1–9 left to right, top to bottom, as each face
-  appears in this net. B hangs below D, so it is upside down compared with the other faces.
+  appears in this net (the same net as the 54-letter string). B hangs below D, so it is upside
+  down compared with the other faces.
 
 ```
         U            1 2 3
@@ -128,7 +139,8 @@ For example, a solved cube is
 `encode(state)` converts a 54-letter state, and `api.solve()` sends them as hex. The C++
 decoder is `app/src/bitmap_state.cpp`.
 
-For typing by hand, `SOLVE` also accepts the 54-letter Kociemba string described under Solver.
+For typing by hand, `SOLVE` also accepts the 54-letter cube string described under Solver,
+which uses the same layout.
 
 ### Errors
 
@@ -154,6 +166,12 @@ while idle parks the motors and exits with status 0, like `QUIT`.
 
 `--dry-run` replaces the motors with log lines. Use `--move-delay MS` to simulate motion time
 and `--fault-after N` to trigger `MOTOR_FAULT` on the N-th turn.
+
+`--substitute "R'=R' R' R"` makes the motors run other turns in place of one, as a workaround for
+a motor that struggles with a move. It applies to `MOVE` and `SOLVE`, replies still list the
+requested moves, and it can be given several times (one per move). The replacement must have
+the same effect on the cube, or the executor refuses to start. From Python:
+`api.start(args=["--substitute", "R'=R' R' R"])`.
 
 ### Trying it
 

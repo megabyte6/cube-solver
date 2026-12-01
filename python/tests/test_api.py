@@ -22,7 +22,7 @@ def start_fake(*args):
 
 def face_colors(state: str, side: str):
     """What the camera would report for `side` of a cube in `state` (side letters)."""
-    return [state[bitmaps._kociemba_square(side, s)] for s in range(1, 10)]
+    return [state[bitmaps._state_square(side, s)] for s in range(1, 10)]
 
 
 def random_moves(rng, n):

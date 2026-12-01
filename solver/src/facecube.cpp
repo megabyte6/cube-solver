@@ -15,7 +15,7 @@ std::optional<std::string> FaceCube::from_string(const std::string& s) {
     int cnt[6] = {};
     for (int i = 0; i < 54; ++i) {
         int c = -1;
-        switch (s[i]) {
+        switch (s[string_index(i)]) {
             case 'U': c = U; break;
             case 'R': c = R; break;
             case 'F': c = F; break;
@@ -40,17 +40,20 @@ std::optional<std::string> FaceCube::from_string(const std::string& s) {
 
 std::string FaceCube::to_string() const {
     std::string s(54, ' ');
-    for (int i = 0; i < 54; ++i) s[i] = "URFDLB"[f[i]];
+    for (int i = 0; i < 54; ++i) s[string_index(i)] = "URFDLB"[f[i]];
     return s;
 }
 
 std::string FaceCube::to_2dstring() const {
+    // Same net as the string layout: U, then L F R, then D, then B (upside down).
     const std::string s = to_string();
-    auto row = [&](int face, int r) { return s.substr(9 * face + 3 * r, 3); };
+    auto row = [&](int block, int r) { return s.substr(9 * block + 3 * r, 3); };
+    enum { kU, kF, kD, kB, kL, kR };  // blocks of the string
     std::string out;
-    for (int r = 0; r < 3; ++r) out += "   " + row(U, r) + "\n";
-    for (int r = 0; r < 3; ++r) out += row(L, r) + row(F, r) + row(R, r) + row(B, r) + "\n";
-    for (int r = 0; r < 3; ++r) out += "   " + row(D, r) + "\n";
+    for (int r = 0; r < 3; ++r) out += "   " + row(kU, r) + "\n";
+    for (int r = 0; r < 3; ++r) out += row(kL, r) + row(kF, r) + row(kR, r) + "\n";
+    for (int r = 0; r < 3; ++r) out += "   " + row(kD, r) + "\n";
+    for (int r = 0; r < 3; ++r) out += "   " + row(kB, r) + "\n";
     return out;
 }
 

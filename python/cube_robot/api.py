@@ -101,7 +101,7 @@ def move_token(side: SideLike, direction: DirectionLike = Direction.CW) -> str:
 class _ScanState:
     """The cube's stickers as currently known, in the robot's fixed frame.
 
-    54 entries in Kociemba order (U R F D L B, see cube_robot.facelets), each a face letter or
+    54 entries in state-string order (U F D B L R, see cube_robot.facelets), each a face letter or
     None if not seen yet. Turns are applied as they happen, so stickers seen earlier follow the
     cube around.
     """
@@ -119,7 +119,7 @@ class _ScanState:
 
     def see(self, side: Side, colors: Sequence[str]) -> None:
         for square, color in enumerate(colors, start=1):
-            self.stickers[bitmaps._kociemba_square(side.value, square)] = color
+            self.stickers[bitmaps._state_square(side.value, square)] = color
 
     def turned(self, moves: Iterable[str]) -> None:
         for face, quarters in facelets.parse_moves(list(moves)):
@@ -132,7 +132,7 @@ class _ScanState:
     def missing(self) -> List[str]:
         """Sides that still have stickers nobody has seen, in U F D B L R order."""
         return [f for f in bitmaps.FACE_ORDER
-                if any(self.stickers[bitmaps._kociemba_square(f, s)] is None for s in range(1, 10))]
+                if any(self.stickers[bitmaps._state_square(f, s)] is None for s in range(1, 10))]
 
     def state(self) -> str:
         if self.missing():

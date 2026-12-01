@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cube_robot.bitmaps import encode  # noqa: E402
 from cube_robot import api  # noqa: E402
-from cube_robot.bitmaps import _kociemba_square  # noqa: E402
+from cube_robot.bitmaps import _state_square  # noqa: E402
 from cube_robot.facelets import apply_moves, is_solved  # noqa: E402
 
 from cube_robot._executor import (  # noqa: E402
@@ -29,9 +29,9 @@ from cube_robot._executor import (  # noqa: E402
 )
 
 EXE = DEFAULT_EXECUTABLE
-SOLVED = "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB"
+SOLVED = "UUUUUUUUUFFFFFFFFFDDDDDDDDDBBBBBBBBBLLLLLLLLLRRRRRRRRR"
 # Reference-README cube (not reachable by a short scramble, so a real 19-move solve).
-SCRAMBLED = "DUUBULDBFRBFRRULLLBRDFFFBLURDBFDFDRFRULBLUFDURRBLBDUDL"
+SCRAMBLED = "DUUBULDBFBRDFFFBLURDBFDFDRFLDUDBLBRRRULBLUFDURBFRRULLL"
 TIMEOUTS = Timeouts(startup=60, ping=2, move=10, solve=60, quit=5)
 
 
@@ -73,7 +73,7 @@ class EndToEndTests(unittest.TestCase):
                 ("BAD_STATE", lambda: r.solve("UUU")),
                 ("BAD_STATE", lambda: r.solve(SOLVED[:-1] + "X")),
                 ("BAD_STATE", lambda: r.solve(bytes(36))),  # no square has a color
-                ("UNSOLVABLE", lambda: r.solve(SOLVED[:7] + "F" + SOLVED[8:19] + "U" + SOLVED[20:])),
+                ("UNSOLVABLE", lambda: r.solve(SOLVED[:7] + "F" + SOLVED[8:10] + "U" + SOLVED[11:])),
             ]
             for code, call in cases:
                 with self.subTest(code=code):
@@ -150,7 +150,7 @@ class ApiEndToEndTests(unittest.TestCase):
         # Scan SCRAMBLED with turns in between (all six sides, then three turns, then R again), and
         # check the solution the executor ran really solves the cube as it ended up.
         def seen(state, side):
-            return [state[_kociemba_square(side, s)] for s in range(1, 10)]
+            return [state[_state_square(side, s)] for s in range(1, 10)]
 
         api.start(EXE, args=args(), timeouts=TIMEOUTS)
         try:

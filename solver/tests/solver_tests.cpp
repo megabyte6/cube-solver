@@ -122,7 +122,7 @@ TEST(error_strings) {
 }
 
 TEST(readme_cube_solution) {
-    const std::string cube = "DUUBULDBFRBFRRULLLBRDFFFBLURDBFDFDRFRULBLUFDURRBLBDUDL";
+    const std::string cube = "DUUBULDBFBRDFFFBLURDBFDFDRFLDUDBLBRRRULBLUFDURBFRRULLL";
     const std::string sol = solver().solve(cube, 19, 2.0);
     std::cout << "  " << sol << "\n";
     CHECK(solves(cube, sol));
