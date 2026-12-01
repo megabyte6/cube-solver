@@ -40,7 +40,7 @@ constexpr long STEPS_PER_QUARTER =
 // Each turn goes OVERSHOOT_DEG past the target and then backs off by the same
 // amount, so the net motor movement is still an exact multiple of 90deg (no
 // drift) but the extra push seats the face on its detent. 0 disables it.
-constexpr double OVERSHOOT_DEG = 5.0;
+constexpr double OVERSHOOT_DEG = 7.0;
 constexpr long OVERSHOOT_STEPS = static_cast<long>(
     FULL_STEPS_PER_REV * MICROSTEPS * GEAR_RATIO * OVERSHOOT_DEG / 360.0 + 0.5);
 constexpr auto SETTLE_TIME =
@@ -56,12 +56,9 @@ struct MotorPins {
   const char *en; // this motor's driver enable, active low
 };
 const MotorPins PINS[] = {
-    {'U', "GPIO17", "GPIO27", "GPIO22"},
-    {'D', "GPIO23", "GPIO24", "GPIO4"},
-    {'F', "GPIO5", "GPIO6", "GPIO18"},
-    {'B', "GPIO13", "GPIO19", "GPIO25"},
-    {'L', "GPIO26", "GPIO16", "GPIO12"},
-    {'R', "GPIO20", "GPIO21", "GPIO14"},
+    {'U', "GPIO17", "GPIO27", "GPIO22"}, {'D', "GPIO23", "GPIO24", "GPIO4"},
+    {'F', "GPIO5", "GPIO6", "GPIO18"},   {'B', "GPIO13", "GPIO19", "GPIO25"},
+    {'L', "GPIO26", "GPIO16", "GPIO12"}, {'R', "GPIO20", "GPIO21", "GPIO14"},
 };
 
 // Every /dev/gpiochipN, sorted by N.
@@ -130,13 +127,14 @@ public:
         msg += scanned.empty() ? "; no chips scanned" : "; scanned:" + scanned;
         if (!unopened.empty())
           msg += "; could not open:" + unopened + " (run with sudo?)";
-        throw std::runtime_error(msg +
-                                 " (check names with: gpioinfo | grep -i gpio)");
+        throw std::runtime_error(
+            msg + " (check names with: gpioinfo | grep -i gpio)");
       }
     }
     if (off < 0) {
       gpiod_chip_close(chip);
-      throw std::runtime_error(std::string("bad GPIO offset in '") + spec + "'");
+      throw std::runtime_error(std::string("bad GPIO offset in '") + spec +
+                               "'");
     }
 
     gpiod_line_settings *s = gpiod_line_settings_new();
@@ -196,8 +194,8 @@ void sleep_until(timespec &t, long ns) {
 class Motor {
 public:
   explicit Motor(const MotorPins &p)
-      : face(p.face), en_(open_enable(p)),
-        step_(Pin::open(p.step, 0)), dir_(Pin::open(p.dir, 0)) {}
+      : face(p.face), en_(open_enable(p)), step_(Pin::open(p.step, 0)),
+        dir_(Pin::open(p.dir, 0)) {}
 
   void enable() {
     en_.set(0);
