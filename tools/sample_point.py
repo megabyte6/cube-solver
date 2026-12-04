@@ -3,6 +3,8 @@
 
     python tools/sample_point.py h7/blue2.jpg
     python tools/sample_point.py --points points.txt h7/
+    python tools/sample_point.py h7 h7_points.txt blue orange
+    python tools/sample_point.py h7 h7_points.txt h7_capture.jpg blue orange
 
 For one image, points come from a sidecar file with the same stem as the image:
 
@@ -28,12 +30,17 @@ Outputs, next to each input image:
     h7/blue2_values.json    just (index, r, g) -- the features the classifier uses
     h7/blue2_samples.jpg    the frame with a numbered box on each point
 
-Each point is measured as the median of a fixed 11 px window centred on it.
+H7 images use a 7 px window; Pi and unassigned images use an 11 px window.
+Paired-color mode selects the window from its explicit camera argument.
+The paired-color form reads six positions, samples the matching JPG (or the
+specified JPG), and saves the first and last three values under their colors
+in datapoints/<camera>/<color>/.
 """
 from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -43,7 +50,9 @@ import numpy as np
 
 
 BOX_SIZE = 11
+CAMERA_BOX_SIZES = {"h7": 7, "pi": BOX_SIZE}
 MAX_POINTS = 64
+DATA_ROOT = Path(__file__).resolve().parent.parent / "datapoints"
 
 POINT_RE = re.compile(r"[\(\[]\s*(-?\d+)\s*,\s*(-?\d+)\s*[\)\]]")
 
@@ -75,13 +84,14 @@ def _patch(img: np.ndarray, x: int, y: int, size: int):
     return patch, [x0, y0, x1 - x0, y1 - y0]
 
 
-def sample_box(img: np.ndarray, x: int, y: int, index: int) -> dict:
-    """Measure a fixed-size window centred on (x, y). img is BGR uint8."""
+def sample_box(img: np.ndarray, x: int, y: int, index: int,
+               box_size: int = BOX_SIZE) -> dict:
+    """Measure a square window centred on (x, y). img is BGR uint8."""
     height, width = img.shape[:2]
     if not (0 <= x < width and 0 <= y < height):
         raise ValueError(f"point {index} ({x}, {y}) is outside the {width}x{height} image")
 
-    patch, roi = _patch(img, x, y, BOX_SIZE)
+    patch, roi = _patch(img, x, y, box_size)
     if patch.size == 0:
         raise ValueError(f"point {index} ({x}, {y}) produced an empty sample box")
 
@@ -99,7 +109,7 @@ def sample_box(img: np.ndarray, x: int, y: int, index: int) -> dict:
         "index": index,
         "x": x,
         "y": y,
-        "box": BOX_SIZE,
+        "box": box_size,
         "roi": [x0, y0, w, h],
         "n": int(patch.shape[0]),
         "rgb": [round(r), round(g), round(b)],
@@ -145,12 +155,16 @@ def annotate(img: np.ndarray, samples: list[dict]) -> np.ndarray:
     return canvas
 
 
-def process_image(src: Path, points: list[tuple[int, int]]) -> None:
+def process_image(src: Path, points: list[tuple[int, int]],
+                  box_size: int = BOX_SIZE) -> None:
     img = cv2.imread(str(src), cv2.IMREAD_COLOR)
     if img is None:
         raise ValueError(f"could not read {src}")
 
-    samples = [sample_box(img, x, y, i) for i, (x, y) in enumerate(points)]
+    samples = [
+        sample_box(img, x, y, i, box_size)
+        for i, (x, y) in enumerate(points)
+    ]
     out_img = src.with_name(f"{src.stem}_samples.jpg")
     out_json = src.with_name(f"{src.stem}_samples.json")
     out_rg = src.with_name(f"{src.stem}_values.json")
@@ -164,7 +178,7 @@ def process_image(src: Path, points: list[tuple[int, int]]) -> None:
         "image": src.name,
         "image_width": width,
         "image_height": height,
-        "box_size": BOX_SIZE,
+        "box_size": box_size,
         "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "points": samples,
     }
@@ -178,7 +192,77 @@ def process_image(src: Path, points: list[tuple[int, int]]) -> None:
     out_rg.write_text(json.dumps(rg, indent=2), encoding="utf-8")
 
 
+def _image_box_size(src: Path) -> int:
+    directory = src.parent.name.lower()
+    if directory.endswith("_img"):
+        directory = directory[:-4]
+    return CAMERA_BOX_SIZES.get(directory, BOX_SIZE)
+
+
+def process_color_pair(camera: str, points_file: str, first_color: str,
+                       second_color: str, image_file: str = None) -> None:
+    """Split six sampled points between two color training files."""
+    if camera not in ("h7", "pi"):
+        raise ValueError(f"camera must be 'h7' or 'pi', not {camera!r}")
+
+    colors = (first_color, second_color)
+    if first_color == second_color:
+        raise ValueError("the two colors must be different")
+    if any(not color or color in (".", "..") or Path(color).name != color
+           for color in colors):
+        raise ValueError("color names must be simple folder names")
+
+    positions_path = Path(points_file)
+    points = parse_points(positions_path)
+    if len(points) != 6:
+        raise ValueError(
+            f"{positions_path} must contain exactly 6 points; found {len(points)}"
+        )
+
+    image_path = Path(image_file) if image_file else positions_path.with_suffix(".jpg")
+    img = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError(f"could not read {image_path}")
+
+    box_size = CAMERA_BOX_SIZES[camera]
+    samples = [
+        sample_box(img, x, y, i, box_size)
+        for i, (x, y) in enumerate(points)
+    ]
+    if any(not math.isfinite(s["r"]) or not math.isfinite(s["g"])
+           for s in samples):
+        raise ValueError("one or more points produced invalid color values")
+
+    filename = f"{second_color}_{first_color}_values.json"
+    for color, group in ((first_color, samples[:3]), (second_color, samples[3:])):
+        output_path = DATA_ROOT / camera / color / filename
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "image": image_path.name,
+            "points": [
+                {"index": i, "r": sample["r"], "g": sample["g"]}
+                for i, sample in enumerate(group)
+            ],
+        }
+        output_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
 def main() -> int:
+    if len(sys.argv) in (5, 6):
+        try:
+            if len(sys.argv) == 6:
+                camera, points_file, image_file, first_color, second_color = sys.argv[1:]
+            else:
+                camera, points_file, first_color, second_color = sys.argv[1:]
+                image_file = None
+            process_color_pair(
+                camera, points_file, first_color, second_color, image_file
+            )
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        return 0
+
     if len(sys.argv) == 2:
         src = Path(sys.argv[1])
         points_file = src.with_suffix(".txt")
@@ -206,12 +290,16 @@ def main() -> int:
         print("usage: python tools/sample_point.py <image.jpg>", file=sys.stderr)
         print("   or: python tools/sample_point.py --points <points.txt> <folder>",
               file=sys.stderr)
+        print("   or: python tools/sample_point.py <h7|pi> <points.txt> <color1> <color2>",
+              file=sys.stderr)
+        print("   or: python tools/sample_point.py <h7|pi> <points.txt> <image.jpg> "
+              "<color1> <color2>", file=sys.stderr)
         return 1
 
     try:
         points = parse_points(points_file)
         for src in sources:
-            process_image(src, points)
+            process_image(src, points, _image_box_size(src))
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

@@ -20,9 +20,8 @@ import numpy as np
 
 _MODULES = Path(__file__).resolve().parent / "Camera_Modules"
 
-# Per-camera presets. The Pi's preset is the Bayer pattern conversion it should
-# debayer with. Add white-balance gains / saturation here later if you want —
-# the modules themselves only do the sensor -> colour conversion.
+# Per-camera presets. The Pi's Bayer pattern conversion is passed to its HAL;
+# that HAL handles capture, debayering, and its image look.
 PRESETS = {
     "pi2.1": {
         "bayer_conversion": cv2.COLOR_BayerBG2BGR,
@@ -46,8 +45,8 @@ def _load(name: str, filename: str):
     return module
 
 
-# Load the Pi camera HAL by path from Camera_Modules.
-pi2_1 = _load("pi2_1camera", "pi2_1camera.py")
+# Load the Pi camera v2 HAL by path from Camera_Modules.
+pi2_1 = _load("pi2_1cameraV2", "pi2_1cameraV2.py")
 
 try:
     h7 = _load("h7camera", "h7camera.py")
@@ -69,8 +68,18 @@ def _rgb565_to_bgr(data: np.ndarray, width: int, height: int) -> np.ndarray:
 def frame_to_bgr(frame: dict, preset: dict) -> np.ndarray:
     """Turn a camera frame dict into a BGR NumPy image."""
     width, height = frame["width"], frame["height"]
-    fmt = (frame.get("format") or preset.get("pixel_format") or "").upper()
     data = np.frombuffer(frame["data"], dtype=np.uint8)
+    fmt = frame.get("format")
+    if not isinstance(fmt, str) or not fmt:
+        if data.size == width * height * 3:
+            fmt = "RGB888"
+        elif data.size == width * height * 2:
+            fmt = preset.get("pixel_format")
+        else:
+            raise ValueError(
+                f"Unexpected frame size: {data.size} bytes for {width}x{height}"
+            )
+    fmt = fmt.upper() if isinstance(fmt, str) else ""
 
     if fmt in ("BGR888", "BGR"):
         return data.reshape(height, width, 3)
@@ -86,7 +95,7 @@ class CameraController:
     def __init__(self, cameras: tuple[str, ...] = ("pi2.1", "h7")) -> None:
         self.cameras = {}
         if "pi2.1" in cameras:
-            self.cameras["pi2.1"] = pi2_1.Pi21camera()
+            self.cameras["pi2.1"] = pi2_1.Pi21cameraV2()
         if "h7" in cameras:
             if h7 is None:
                 print(f"[controller] skipping h7: {_H7_IMPORT_ERROR}")

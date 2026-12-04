@@ -206,6 +206,11 @@ class Pi21cameraV2:
         }
 
 
+def save_image(image: np.ndarray, output_file: Path) -> None:
+    if not cv2.imwrite(str(output_file), image):
+        raise RuntimeError(f"Could not save {output_file}")
+
+
 # Alternate spellings for callers that include the dot in the camera name.
 Pi2_1cameraV2 = Pi21cameraV2
 
@@ -223,8 +228,7 @@ def capture_images(label: str) -> None:
             frame["height"], frame["width"], 3
         )
         output_file = output_dir / f"{label}{number}.jpg"
-        if not cv2.imwrite(str(output_file), image):
-            raise RuntimeError(f"Could not save {output_file}")
+        save_image(image, output_file)
         print(f"Saved {output_file}")
 
 
@@ -240,5 +244,5 @@ if __name__ == "__main__":
             frame["height"], frame["width"], 3
         )
 
-        cv2.imwrite(OUT_FILE, image)
+        save_image(image, Path(OUT_FILE))
         print(f"Saved {OUT_FILE}")

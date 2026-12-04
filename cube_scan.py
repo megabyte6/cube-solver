@@ -3,12 +3,12 @@ cube_scan.py -- camera scanning for the Rubik's cube solver.
 
 Scans all 48 non-centre stickers by turning faces 2, 6, 4, 5 (front, right,
 back, left) through their four positions, sampling the two fixed corner
-cameras after each quarter turn.  Each face is turned 4 times; the 4th turn
-returns it to its starting position, so the cube ends where it began.
+cameras after each quarter turn. Each face returns to its starting position.
 
-The motor hook needs your hardware -- fill it in (marked TODO) and set DEMO=False:
-
-    turn(face, clockwise)     -> rotate one face with the robot
+scan_and_solve() connects the scan to cube_robot.api: it starts the executor,
+turns the motors, submits the scanned faces, and runs the solution.
+With DEMO=True, the cameras still scan and classify stickers, while each turn
+waits for a manual rotation.
 
 Outputs: a dict faces[face_number] = colour (your solved colour scheme), and
 scan() returns {(face, row, col): colour} for all 48 stickers.
@@ -18,7 +18,14 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING
+
+_PYTHON_ROOT = str(Path(__file__).resolve().parent / "python")
+if _PYTHON_ROOT not in sys.path:
+    sys.path.insert(0, _PYTHON_ROOT)
+
+from cube_robot import api as robot_api
 
 if TYPE_CHECKING:
     from tools.classifier import Classifier
@@ -37,6 +44,7 @@ _VECTORS = {
 
 NUM_TO_LETTER = {1: "U", 2: "F", 3: "D", 4: "B", 5: "L", 6: "R"}
 LETTER_TO_NUM = {v: k for k, v in NUM_TO_LETTER.items()}
+DEMO = True
 
 
 def _slot_pos(face: str, i: int, j: int):
@@ -131,7 +139,11 @@ def turn(face: int, clockwise: bool) -> None:
 
     `clockwise` is relative to looking at the face from outside the cube.
     """
-    raise NotImplementedError("TODO: drive the robot's motor for this face")
+    if DEMO:
+        print(f"    turn face {face} {'clockwise' if clockwise else 'ccw'}")
+        input("Turn the face manually, then press Enter to continue...")
+        return
+    robot_api.rotate(NUM_TO_LETTER[face], "cw" if clockwise else "ccw")
 
 
 CAMERA_NAMES = {1: "pi2.1", 2: "h7"}
@@ -146,17 +158,39 @@ def nearest(camera: int, r: float, g: float, classifiers: dict[int, Classifier])
 
 def sample_rg(camera: int, x: int, y: int, images: dict, index: int):
     """Sample normalized red and green chroma at a pixel in a captured frame."""
-    from tools.sample_point import sample_box
+    from tools.sample_point import CAMERA_BOX_SIZES, sample_box
 
     camera_name = CAMERA_NAMES[camera]
     if camera_name not in images:
         raise RuntimeError(f"No frame available from camera {camera_name}")
 
-    sample = sample_box(images[camera_name], x, y, index)
+    sample = sample_box(
+        images[camera_name], x, y, index, CAMERA_BOX_SIZES[CLASSIFIER_CAMERAS[camera]]
+    )
     r, g = sample["r"], sample["g"]
     if not math.isfinite(r) or not math.isfinite(g):
         raise ValueError(f"Camera {camera_name} returned an invalid sample at ({x}, {y})")
     return r, g
+
+
+def jpeg_roundtrip(images: dict) -> dict:
+    """Encode captured frames like the training JPGs, then read them back."""
+    import tempfile
+    import cv2
+
+    decoded_images = {}
+    with tempfile.TemporaryDirectory(prefix="cube-scan-") as temp_dir:
+        for camera_name, image in images.items():
+            path = Path(temp_dir) / f"{camera_name}.jpg"
+            if not cv2.imwrite(str(path), image):
+                raise OSError(f"Could not save temporary scan image: {path}")
+
+            decoded = cv2.imread(str(path), cv2.IMREAD_COLOR)
+            if decoded is None:
+                raise OSError(f"Could not read temporary scan image: {path}")
+            decoded_images[camera_name] = decoded
+
+    return decoded_images
 
 
 # Calibration positions: six per camera, ordered to match VISIBLE.
@@ -181,14 +215,14 @@ def load_positions(path: str | Path) -> list[tuple[int, int]]:
 
 # Center colors mapped to face numbers.
 faces = {
-    1: "white", 
-    2: "green", 
-    3: "yellow", 
-    4: "blue", 
-    5: "red", 
-    6: "orange",
+    1: "white",  #up
+    2: "green", #front
+    3: "yellow", #down
+    4: "blue", #back
+    5: "orange", #left
+    6: "red", #right
 }
-
+#LDFDBRDBR
 # Bitmap order for one face, excluding its center.
 BITMAP_ORDER = [(1, 1), (1, 2), (1, 3), (2, 1), (2, 3), (3, 1), (3, 2), (3, 3)]
 
@@ -201,34 +235,32 @@ def scan():
     """
     colour_at = {}
     state = {slot: slot for slot in SLOT.values()}
-    if DEMO:
-        camera_controller = None
-        classifiers = {}
-        sample_points = [(camera, 0, 0) for camera in (1,) * 6 + (2,) * 6]
-    else:
-        from camera_controller import CameraController
-        from tools.classifier import Classifier
+    from camera_controller import CameraController
+    from tools.classifier import Classifier
 
-        sample_points = [
-            (camera, x, y)
-            for camera in (1, 2)
-            for x, y in load_positions(POSITION_FILES[camera])
-        ]
-        classifiers = {
-            camera: Classifier(camera=name)
-            for camera, name in CLASSIFIER_CAMERAS.items()
-        }
-        camera_controller = CameraController()
+    sample_points = [
+        (camera, x, y)
+        for camera in (1, 2)
+        for x, y in load_positions(POSITION_FILES[camera])
+    ]
+    classifiers = {
+        camera: Classifier(camera=name)
+        for camera, name in CLASSIFIER_CAMERAS.items()
+    }
+    camera_controller = CameraController()
 
     def photograph():
-        images = camera_controller.capture_all() if camera_controller else {}
+        images = jpeg_roundtrip(camera_controller.capture_all())
         for index, (slot, (cam, x, y)) in enumerate(zip(VISIBLE, sample_points)):
-            if DEMO:
-                colour = "?"
-            else:
-                r, g = sample_rg(cam, x, y, images, index)
-                colour = nearest(cam, r, g, classifiers)
             face_letter, i, j = state[slot]           # original sticker here
+            r, g = sample_rg(cam, x, y, images, index)
+            colour = nearest(cam, r, g, classifiers)
+            camera_name = CAMERA_NAMES[cam]
+            print(
+                f"[scan] {camera_name} ({x}, {y}) -> "
+                f"{face_letter}({i + 1}, {j + 1}): {colour} "
+                f"(r={r!r}, g={g!r})"
+            )
             colour_at[(LETTER_TO_NUM[face_letter], i + 1, j + 1)] = colour
 
     photograph()                                      # starting position
@@ -246,11 +278,11 @@ def scan():
 
 
 def print_map(colour_at):
-    """Print the six faces in bitmap (reading) order."""
+    """Print each face's stickers, labeled with its configured center color."""
     for face_num in range(1, 7):
         row = "".join(str(colour_at.get((face_num, r, c), "?"))
                       for r, c in BITMAP_ORDER)
-        print(f"{face_num}: {row}")
+        print(f"{face_num} ({faces[face_num]}): {row}")
 
 
 def to_bitmaps(colour_at):
@@ -293,21 +325,57 @@ def to_bitmaps(colour_at):
     }
 
 
+def submit_to_robot(colour_at) -> None:
+    """Submit the scan's 48 stickers and known centers to the robot API."""
+    _ = to_bitmaps(colour_at)
+    colour_to_side = {
+        colour: NUM_TO_LETTER[face_num]
+        for face_num, colour in faces.items()
+    }
+
+    for face_num in range(1, 7):
+        side = NUM_TO_LETTER[face_num]
+        face_colours = []
+        for row in range(1, 4):
+            for col in range(1, 4):
+                colour = (
+                    faces[face_num]
+                    if (row, col) == (2, 2)
+                    else colour_at[(face_num, row, col)]
+                )
+                face_colours.append(colour_to_side[colour])
+        if side == "B":
+            face_colours.reverse()
+        robot_api.submit_face(side, face_colours)
+
+
+def scan_and_solve():
+    """Scan with motor control, submit the result, and run the robot solution."""
+    if DEMO:
+        raise RuntimeError("scan_and_solve requires DEMO=False")
+
+    robot_api.start(args=["--substitute", "R'=R' R' R"])
+    try:
+        colour_at = scan()
+        submit_to_robot(colour_at)
+        solution = robot_api.solve()
+        return colour_at, solution
+    finally:
+        robot_api.stop()
+
+
 # Demo and entry point.
 
-DEMO = True
-
-if DEMO:
-    def turn(face: int, clockwise: bool) -> None:
-        print(f"    turn face {face} {'clockwise' if clockwise else 'ccw'}")
-
-
 if __name__ == "__main__":
-    colour_at = scan()
+    if DEMO:
+        colour_at = scan()
+        solution = []
+    else:
+        colour_at, solution = scan_and_solve()
+
     print_map(colour_at)
-    if faces and not DEMO:
-        for face_num, bitmap in to_bitmaps(colour_at).items():
-            print(f"{face_num} ({faces[face_num]}): {bitmap}")
+    if not DEMO:
+        print(f"[solve] executed {len(solution)} move(s): {' '.join(solution)}")
     n = len(colour_at)
     if n == 48:
         print(f"[ok] mapping complete: {n}/48 stickers captured")

@@ -2,6 +2,7 @@
 
 from openmv import Camera
 from PIL import Image
+import cv2
 import numpy as np
 import time
 import sys
@@ -93,6 +94,12 @@ def frame_to_image(frame: dict) -> Image.Image:
         )
 
 
+def save_image(image: Image.Image, output_file: Path) -> None:
+    bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+    if not cv2.imwrite(str(output_file), bgr):
+        raise RuntimeError(f"Could not save {output_file}")
+
+
 def capture_images(label: str) -> None:
     if not label or Path(label).name != label or label in (".", ".."):
         raise ValueError("The label must be a filename stem, such as 'blue'")
@@ -103,7 +110,7 @@ def capture_images(label: str) -> None:
     for number in range(1, CAPTURE_COUNT + 1):
         image = frame_to_image(camera.capture_image())
         output_file = output_dir / f"{label}{number}.jpg"
-        image.save(output_file, format="JPEG")
+        save_image(image, output_file)
         print(f"Saved {output_file}")
 
 
@@ -114,5 +121,5 @@ if __name__ == "__main__":
         frame = H7camera().capture_image()
         if len(sys.argv) > 1:
             OUT_FILE = sys.argv[1]
-        frame_to_image(frame).save(OUT_FILE, format="JPEG")
+        save_image(frame_to_image(frame), Path(OUT_FILE))
         print(f"Saved {OUT_FILE}")

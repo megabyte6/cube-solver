@@ -54,5 +54,41 @@ dkms.conf
 # debug information files
 *.dwo
 
-# IDE files
-.vscode
+# CMake build output
+build/
+build-*/
+cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+
+# clangd index/cache
+.cache/
+
+# direnv
+.direnv/
+.envrc
+
+# VS Code: share project config, ignore personal state
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+
+# Zed: settings.json holds machine-specific clangd paths
+.zed/settings.json
+
+# Two-phase solver lookup tables (~70 MB, regenerated on first run)
+/twophase/
+
+# Python
+__pycache__/
+*.pyc
+
+# Generated datapoint and capture data
+/datapoints*/**/*.json
+/datapoints*/**/*.jpg
+/h7_img*/**/*.json
+/h7_img*/**/*.jpg
+/pi_img*/**/*.json
+/pi_img*/**/*.jpg
