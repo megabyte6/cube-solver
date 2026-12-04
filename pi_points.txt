@@ -1,0 +1,9 @@
+# Face 2 right column, top to bottom
+(675, 250)
+(675, 600)
+(675, 900)
+
+# Face 6 left column, top to bottom
+(925, 250)
+(925, 600)
+(925, 900)
