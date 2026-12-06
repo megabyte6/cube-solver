@@ -219,6 +219,95 @@ api.stop()                                       # QUIT: park motors, wait for e
 Python tests (fake executor + end-to-end against `--dry-run`) run as part of `ctest`, or with
 `cd python && python3 -m unittest discover -s tests`.
 
+## Sampling cube colors and training the classifier
+
+The scanning code classifies stickers with a nearest-centroid classifier in
+`tools/classifier.py`. The classifier uses each sample's normalized red and green
+chroma (`r` and `g`) and is trained separately for the Pi and H7 cameras.
+
+Training data lives under `datapoints/<camera>/<color>/`. Capture every color
+with the fixed camera lighting and cube position that will be used for the real
+scan. The existing `h7_points.txt` and `pi_points.txt` files contain six sample
+positions for the two visible sticker columns:
+
+- The first three points belong to the first color.
+- The last three points belong to the second color.
+- The paired colors are distinct and must match the names used by `faces` in
+  `cube_scan.py`.
+
+From the repository root, arrange the cube so the six points correspond to the
+two colors in the command, capture or save an image from that camera, and then
+collect the pair:
+
+```sh
+python tools/sample_point.py h7 h7_points.txt h7_capture.jpg red blue
+```
+
+The image default is `h7_points.jpg` beside `h7_points.txt`. To use a different
+capture, pass it explicitly as shown. Repeat this process for enough color
+pairs to give every color several samples, and keep the cube, lighting, and
+camera presets fixed while collecting each camera's training set.
+
+For Pi data, use the same form with `pi`, `pi_points.txt`, and a Pi capture:
+
+```sh
+python tools/sample_point.py pi pi_points.txt pi_capture.jpg red blue
+```
+
+The pair command writes three samples for each color to
+`datapoints/h7/<color>/` or `datapoints/pi/<color>/`. Reuse a pair's explicit
+image when adding samples for one or both colors.
+
+For the H7 camera, `Camera_Modules/h7camera.py` can capture a frame or a
+five-frame training set:
+
+```sh
+python Camera_Modules/h7camera.py h7_capture.jpg
+python Camera_Modules/h7camera.py red
+```
+
+For the Pi camera, use the BeagleY-AI setup and capture module:
+
+```sh
+python Camera_Modules/pi2_1cameraV2.py pi_capture.jpg
+python Camera_Modules/pi2_1cameraV2.py red
+```
+
+The labeled capture form writes `red1.jpg` through `red5.jpg` under `h7/` or
+`pi/`. To sample all JPEGs in a folder using one point file, use:
+
+```sh
+python tools/sample_point.py --points h7_points.txt h7/
+python tools/sample_point.py --points pi_points.txt pi/
+```
+
+This writes `_samples.json`, `_values.json`, and `_samples.jpg` beside every
+input image. It does not copy those batch values into `datapoints/<camera>/`;
+use the paired-color form above to create the classifier's training JSON files.
+
+For a single image, create a sidecar with the image stem (for example,
+`capture.txt` beside `capture.jpg`) containing `(x, y)` pairs, then run:
+
+```sh
+python tools/sample_point.py capture.jpg
+```
+
+The H7 uses a 7-pixel sample window and the Pi uses an 11-pixel window. A
+numbered `_samples.jpg` is useful for checking that the points land in the
+center of each sticker; `_values.json` contains the compact `(r, g)` values.
+
+Build or inspect the classifier by averaging all `*_values.json` points in each
+camera's color folders:
+
+```sh
+python tools/classifier.py
+python tools/classifier.py 0.12 0.32
+```
+
+The default camera in `classifier.py` is `h7`. Change `CAMERA = "h7"` to
+`CAMERA = "pi"` to inspect or use the Pi model interactively. `cube_scan.py`
+loads both models itself and selects one for each camera's sample.
+
 ## Demo: checking that the solutions are correct
 
 `python/tools/demo.py` scrambles a cube, solves it through the real robot protocol
