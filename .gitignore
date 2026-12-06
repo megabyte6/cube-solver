@@ -84,3 +84,11 @@ compile_commands.json
 # Python
 __pycache__/
 *.pyc
+
+# Generated datapoint and capture data
+/datapoints*/**/*.json
+/datapoints*/**/*.jpg
+/h7_img*/**/*.json
+/h7_img*/**/*.jpg
+/pi_img*/**/*.json
+/pi_img*/**/*.jpg
